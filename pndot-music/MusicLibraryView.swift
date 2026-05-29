@@ -12,6 +12,7 @@ final class MusicLibraryView: NSView {
     private let mainArea = NSView()
     private let sidebar = NSVisualEffectView()
     private let scrollView = NSScrollView()
+    private let libraryStore = MusicLibraryStore.shared
     private var navButtons: [Page: SidebarNavButton] = [:]
     private var currentPage: Page = .library
     private var topBar: NSView?
@@ -156,8 +157,9 @@ final class MusicLibraryView: NSView {
 
         NSLayoutConstraint.activate([
             wrapper.widthAnchor.constraint(equalTo: scrollView.contentView.widthAnchor),
+            wrapper.heightAnchor.constraint(greaterThanOrEqualTo: scrollView.contentView.heightAnchor),
             content.leadingAnchor.constraint(equalTo: wrapper.leadingAnchor),
-            content.trailingAnchor.constraint(lessThanOrEqualTo: wrapper.trailingAnchor),
+            content.trailingAnchor.constraint(equalTo: wrapper.trailingAnchor),
             content.topAnchor.constraint(equalTo: wrapper.topAnchor),
             content.bottomAnchor.constraint(equalTo: wrapper.bottomAnchor)
         ])
@@ -219,7 +221,12 @@ final class MusicLibraryView: NSView {
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         panel.allowsMultipleSelection = false
-        panel.begin { _ in }
+        panel.begin { [weak self] response in
+            guard response == .OK, let folderURL = panel.url else { return }
+            self?.libraryStore.addFolder(folderURL) { [weak self] _ in
+                self?.show(page: .library)
+            }
+        }
     }
 
     @objc private func importMusicPressed(_ sender: NSButton) {
@@ -230,7 +237,11 @@ final class MusicLibraryView: NSView {
         panel.canChooseFiles = true
         panel.allowsMultipleSelection = true
         panel.allowedFileTypes = ["mp3", "m4a", "aac", "wav", "aiff", "flac"]
-        panel.begin { _ in }
+        panel.begin { [weak self] response in
+            guard response == .OK else { return }
+            _ = self?.libraryStore.importFiles(panel.urls)
+            self?.show(page: .library)
+        }
     }
 
     private func updateNavSelection() {
@@ -269,11 +280,10 @@ final class MusicLibraryView: NSView {
     }
 
     private func makeLibraryContent() -> NSView {
-        let stack = pageStack()
-        stack.alignment = .centerX
-        stack.edgeInsets = NSEdgeInsets(top: 54, left: 36, bottom: 32, right: 36)
-        stack.addArrangedSubview(libraryEmptyState())
-        return stack
+        if libraryStore.tracks.isEmpty {
+            return centeredPage(libraryEmptyState())
+        }
+        return libraryImportedContent()
     }
 
     private func libraryEmptyState() -> NSView {
@@ -282,22 +292,138 @@ final class MusicLibraryView: NSView {
             title: t("library.empty.title"),
             subtitle: t("library.empty.subtitle"),
             actions: [
-                ActionButton(title: t("library.chooseFolder"), symbol: "folder", selected: true, target: self, action: #selector(chooseMusicFolderPressed(_:))),
-                ActionButton(title: t("library.importMusic"), symbol: "square.and.arrow.down", selected: false, target: self, action: #selector(importMusicPressed(_:)))
+                ActionButton(title: t("library.chooseFolder"), symbol: "folder", selected: true, target: self, action: #selector(chooseMusicFolderPressed(_:)), minWidth: 158),
+                ActionButton(title: t("library.importMusic"), symbol: "square.and.arrow.down", selected: false, target: self, action: #selector(importMusicPressed(_:)), minWidth: 132)
             ]
         )
     }
 
-    private func makePlaylistContent() -> NSView {
+    private func libraryImportedContent() -> NSView {
         let stack = pageStack()
-        stack.alignment = .centerX
-        stack.edgeInsets = NSEdgeInsets(top: 64, left: 36, bottom: 32, right: 36)
-        stack.addArrangedSubview(EmptyStateView(
+        stack.spacing = 18
+        stack.edgeInsets = NSEdgeInsets(top: 26, left: 32, bottom: 36, right: 32)
+        stack.addArrangedSubview(libraryHeader())
+        stack.addArrangedSubview(libraryTrackList())
+        stack.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        return stack
+    }
+
+    private func libraryHeader() -> NSView {
+        let header = NSStackView()
+        header.orientation = .horizontal
+        header.alignment = .centerY
+        header.spacing = 16
+        header.translatesAutoresizingMaskIntoConstraints = false
+
+        let text = NSStackView()
+        text.orientation = .vertical
+        text.alignment = .leading
+        text.spacing = 4
+        text.addArrangedSubview(label(t("library.importedTitle"), size: 25, weight: .bold, color: Palette.text))
+        text.addArrangedSubview(label(String(format: t("library.importedSubtitle"), libraryStore.tracks.count), size: 12, weight: .regular, color: Palette.secondaryText))
+
+        let actions = NSStackView()
+        actions.orientation = .horizontal
+        actions.alignment = .centerY
+        actions.spacing = 10
+        actions.addArrangedSubview(ActionButton(title: t("library.scanFolder"), symbol: "folder.badge.plus", selected: false, target: self, action: #selector(chooseMusicFolderPressed(_:)), minWidth: 128))
+        actions.addArrangedSubview(ActionButton(title: t("library.addMore"), symbol: "square.and.arrow.down", selected: true, target: self, action: #selector(importMusicPressed(_:)), minWidth: 118))
+
+        header.addArrangedSubview(text)
+        header.addArrangedSubview(NSView())
+        header.addArrangedSubview(actions)
+
+        return header
+    }
+
+    private func libraryTrackList() -> NSView {
+        let list = RoundedView(fillColor: Palette.panel, cornerRadius: 10)
+        list.layer?.borderWidth = 1
+        list.layer?.borderColor = Palette.outline.withAlphaComponent(0.22).cgColor
+        list.translatesAutoresizingMaskIntoConstraints = false
+
+        let stack = NSStackView()
+        stack.orientation = .vertical
+        stack.alignment = .width
+        stack.spacing = 0
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        list.addSubview(stack)
+
+        stack.addArrangedSubview(libraryListHeader())
+        let visibleTracks = Array(libraryStore.tracks.prefix(80))
+        for track in visibleTracks {
+            stack.addArrangedSubview(libraryTrackRow(track))
+        }
+
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: list.leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: list.trailingAnchor),
+            stack.topAnchor.constraint(equalTo: list.topAnchor),
+            stack.bottomAnchor.constraint(equalTo: list.bottomAnchor)
+        ])
+
+        return list
+    }
+
+    private func libraryListHeader() -> NSView {
+        libraryRow(
+            title: t("library.trackName"),
+            subtitle: t("library.source"),
+            trailing: t("library.kind"),
+            titleWeight: .semibold,
+            color: Palette.secondaryText
+        )
+    }
+
+    private func libraryTrackRow(_ track: MusicTrack) -> NSView {
+        libraryRow(
+            title: track.title,
+            subtitle: track.source,
+            trailing: track.fileExtension,
+            titleWeight: .medium,
+            color: Palette.text
+        )
+    }
+
+    private func libraryRow(title: String, subtitle: String, trailing: String, titleWeight: NSFont.Weight, color: NSColor) -> NSView {
+        let row = NSView()
+        row.translatesAutoresizingMaskIntoConstraints = false
+
+        let titleLabel = label(title, size: 12, weight: titleWeight, color: color)
+        titleLabel.maximumNumberOfLines = 1
+
+        let subtitleLabel = label(subtitle, size: 11, weight: .regular, color: Palette.secondaryText)
+        subtitleLabel.maximumNumberOfLines = 1
+
+        let trailingLabel = label(trailing, size: 11, weight: .medium, color: Palette.secondaryText)
+        trailingLabel.alignment = .right
+
+        [titleLabel, subtitleLabel, trailingLabel].forEach { row.addSubview($0) }
+        NSLayoutConstraint.activate([
+            row.heightAnchor.constraint(equalToConstant: 42),
+
+            titleLabel.leadingAnchor.constraint(equalTo: row.leadingAnchor, constant: 18),
+            titleLabel.centerYAnchor.constraint(equalTo: row.centerYAnchor),
+            titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: subtitleLabel.leadingAnchor, constant: -18),
+            titleLabel.widthAnchor.constraint(greaterThanOrEqualToConstant: 220),
+
+            subtitleLabel.centerYAnchor.constraint(equalTo: row.centerYAnchor),
+            subtitleLabel.trailingAnchor.constraint(lessThanOrEqualTo: trailingLabel.leadingAnchor, constant: -18),
+            subtitleLabel.widthAnchor.constraint(greaterThanOrEqualToConstant: 140),
+
+            trailingLabel.trailingAnchor.constraint(equalTo: row.trailingAnchor, constant: -18),
+            trailingLabel.centerYAnchor.constraint(equalTo: row.centerYAnchor),
+            trailingLabel.widthAnchor.constraint(equalToConstant: 56)
+        ])
+        return row
+    }
+
+    private func makePlaylistContent() -> NSView {
+        centeredPage(EmptyStateView(
             icon: "music.note.list",
             title: t("playlists.empty.title"),
             subtitle: t("playlists.empty.subtitle")
         ))
-        return stack
     }
 
     private func makeSettingsContent() -> NSView {
@@ -522,20 +648,25 @@ final class MusicLibraryView: NSView {
         nowPlaying.spacing = 12
         nowPlaying.translatesAutoresizingMaskIntoConstraints = false
 
-        let cover = GradientCoverView(colors: [Palette.primaryContainer, Palette.primary])
+        let cover = RoundedView(fillColor: Palette.surfaceHigh.withAlphaComponent(Palette.isDark ? 0.58 : 0.72), cornerRadius: 12)
+        cover.layer?.borderWidth = 1
+        cover.layer?.borderColor = Palette.outline.withAlphaComponent(0.2).cgColor
         cover.translatesAutoresizingMaskIntoConstraints = false
-        cover.widthAnchor.constraint(equalToConstant: 54).isActive = true
-        cover.heightAnchor.constraint(equalToConstant: 54).isActive = true
+
+        let coverIcon = NSImageView(image: NSImage(systemSymbolName: "music.note", accessibilityDescription: nil) ?? NSImage())
+        coverIcon.contentTintColor = Palette.secondaryText.withAlphaComponent(0.44)
+        coverIcon.translatesAutoresizingMaskIntoConstraints = false
+        cover.addSubview(coverIcon)
 
         let info = NSStackView()
         info.orientation = .vertical
         info.spacing = 2
-        info.addArrangedSubview(label(t("now.track"), size: 13, weight: .bold, color: Palette.primary))
-        info.addArrangedSubview(label(t("now.artist"), size: 11, weight: .regular, color: Palette.secondaryText))
+        info.addArrangedSubview(label(t("player.empty.title"), size: 13, weight: .semibold, color: Palette.text.withAlphaComponent(0.72)))
+        info.addArrangedSubview(label(t("player.empty.subtitle"), size: 11, weight: .regular, color: Palette.secondaryText.withAlphaComponent(0.68)))
 
         nowPlaying.addArrangedSubview(cover)
         nowPlaying.addArrangedSubview(info)
-        nowPlaying.addArrangedSubview(SymbolButton(symbol: "heart", pointSize: 16))
+        nowPlaying.addArrangedSubview(DisabledSymbolButton(symbol: "heart"))
 
         let controls = NSStackView()
         controls.orientation = .vertical
@@ -547,28 +678,34 @@ final class MusicLibraryView: NSView {
         buttons.orientation = .horizontal
         buttons.alignment = .centerY
         buttons.spacing = 16
-        buttons.addArrangedSubview(SymbolButton(symbol: "shuffle", pointSize: 15))
-        buttons.addArrangedSubview(SymbolButton(symbol: "backward.fill", pointSize: 15, tint: Palette.text))
-        buttons.addArrangedSubview(SymbolButton(symbol: "pause.fill", pointSize: 20, tint: .white, filled: true))
-        buttons.addArrangedSubview(SymbolButton(symbol: "forward.fill", pointSize: 15, tint: Palette.text))
-        buttons.addArrangedSubview(SymbolButton(symbol: "repeat", pointSize: 15))
+        buttons.addArrangedSubview(DisabledSymbolButton(symbol: "shuffle"))
+        buttons.addArrangedSubview(DisabledSymbolButton(symbol: "backward.fill", tint: Palette.text))
+        buttons.addArrangedSubview(DisabledSymbolButton(symbol: "play.fill", tint: Palette.text, filled: true))
+        buttons.addArrangedSubview(DisabledSymbolButton(symbol: "forward.fill", tint: Palette.text))
+        buttons.addArrangedSubview(DisabledSymbolButton(symbol: "repeat"))
 
         controls.addArrangedSubview(buttons)
-        controls.addArrangedSubview(progressLine(width: 330, fill: 0.35, color: Palette.primary))
+        controls.addArrangedSubview(progressLine(width: 330, fill: 0, color: Palette.secondaryText.withAlphaComponent(0.38)))
 
         let extras = NSStackView()
         extras.orientation = .horizontal
         extras.alignment = .centerY
         extras.spacing = 10
         extras.translatesAutoresizingMaskIntoConstraints = false
-        extras.addArrangedSubview(SymbolButton(symbol: "speaker.wave.2", pointSize: 15))
-        extras.addArrangedSubview(progressLine(width: 82, fill: 0.7, color: Palette.secondaryText))
-        extras.addArrangedSubview(SymbolButton(symbol: "music.note", pointSize: 16, tint: Palette.primary))
-        extras.addArrangedSubview(SymbolButton(symbol: "list.bullet", pointSize: 16))
-        extras.addArrangedSubview(SymbolButton(symbol: "hifispeaker.2", pointSize: 16))
+        extras.addArrangedSubview(DisabledSymbolButton(symbol: "speaker.wave.2"))
+        extras.addArrangedSubview(progressLine(width: 82, fill: 0, color: Palette.secondaryText.withAlphaComponent(0.38)))
+        extras.addArrangedSubview(DisabledSymbolButton(symbol: "music.note"))
+        extras.addArrangedSubview(DisabledSymbolButton(symbol: "list.bullet"))
+        extras.addArrangedSubview(DisabledSymbolButton(symbol: "hifispeaker.2"))
 
         [nowPlaying, controls, extras].forEach { bar.addSubview($0) }
         NSLayoutConstraint.activate([
+            cover.widthAnchor.constraint(equalToConstant: 54),
+            cover.heightAnchor.constraint(equalToConstant: 54),
+            coverIcon.widthAnchor.constraint(equalToConstant: 22),
+            coverIcon.heightAnchor.constraint(equalToConstant: 22),
+            coverIcon.centerXAnchor.constraint(equalTo: cover.centerXAnchor),
+            coverIcon.centerYAnchor.constraint(equalTo: cover.centerYAnchor),
             nowPlaying.leadingAnchor.constraint(equalTo: bar.leadingAnchor, constant: 28),
             nowPlaying.centerYAnchor.constraint(equalTo: bar.centerYAnchor),
             nowPlaying.widthAnchor.constraint(equalToConstant: 250),
@@ -594,6 +731,25 @@ final class MusicLibraryView: NSView {
         stack.spacing = 24
         stack.edgeInsets = NSEdgeInsets(top: 28, left: 36, bottom: 32, right: 36)
         return stack
+    }
+
+    private func centeredPage(_ content: NSView) -> NSView {
+        let container = NSView()
+        container.translatesAutoresizingMaskIntoConstraints = false
+
+        content.translatesAutoresizingMaskIntoConstraints = false
+        container.addSubview(content)
+
+        NSLayoutConstraint.activate([
+            content.centerXAnchor.constraint(equalTo: container.centerXAnchor),
+            content.centerYAnchor.constraint(equalTo: container.centerYAnchor, constant: -10),
+            content.leadingAnchor.constraint(greaterThanOrEqualTo: container.leadingAnchor, constant: 36),
+            content.trailingAnchor.constraint(lessThanOrEqualTo: container.trailingAnchor, constant: -36),
+            content.topAnchor.constraint(greaterThanOrEqualTo: container.topAnchor, constant: 28),
+            content.bottomAnchor.constraint(lessThanOrEqualTo: container.bottomAnchor, constant: -32)
+        ])
+
+        return container
     }
 
     private func progressLine(width: CGFloat, fill: CGFloat, color: NSColor) -> NSView {

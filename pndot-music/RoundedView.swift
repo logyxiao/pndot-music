@@ -71,17 +71,14 @@ final class NonInteractiveStackView: NSStackView {
 }
 
 final class ActionButton: PointingButton {
-    init(title: String, symbol: String, selected: Bool, target: AnyObject?, action: Selector?) {
+    init(title: String, symbol: String, selected: Bool, target: AnyObject?, action: Selector?, minWidth: CGFloat? = nil) {
         super.init(frame: .zero)
-        self.title = title
+        self.title = ""
         self.target = target
         self.action = action
-        image = NSImage(systemSymbolName: symbol, accessibilityDescription: title)
-        imagePosition = .imageLeading
+        imagePosition = .noImage
         isBordered = false
         bezelStyle = .regularSquare
-        font = .systemFont(ofSize: 12, weight: .semibold)
-        contentTintColor = selected ? .white : Palette.text
         wantsLayer = true
         layer?.cornerRadius = 17
         layer?.backgroundColor = (selected ? Palette.primary : Palette.surface.withAlphaComponent(0.82)).cgColor
@@ -89,8 +86,38 @@ final class ActionButton: PointingButton {
         layer?.borderColor = Palette.outline.withAlphaComponent(0.35).cgColor
         setButtonType(.momentaryPushIn)
         translatesAutoresizingMaskIntoConstraints = false
+
+        let iconView = NSImageView(image: NSImage(systemSymbolName: symbol, accessibilityDescription: title) ?? NSImage())
+        iconView.contentTintColor = selected ? .white : Palette.text
+        iconView.imageScaling = .scaleProportionallyDown
+        iconView.translatesAutoresizingMaskIntoConstraints = false
+
+        let titleField = NSTextField(labelWithString: title)
+        titleField.font = .systemFont(ofSize: 12, weight: .semibold)
+        titleField.textColor = selected ? .white : Palette.text
+        titleField.lineBreakMode = .byTruncatingTail
+        titleField.maximumNumberOfLines = 1
+        titleField.translatesAutoresizingMaskIntoConstraints = false
+
+        let content = NonInteractiveStackView()
+        content.orientation = .horizontal
+        content.alignment = .centerY
+        content.spacing = 7
+        content.translatesAutoresizingMaskIntoConstraints = false
+        content.addArrangedSubview(iconView)
+        content.addArrangedSubview(titleField)
+        addSubview(content)
+
         heightAnchor.constraint(equalToConstant: 34).isActive = true
-        widthAnchor.constraint(greaterThanOrEqualToConstant: selected ? 132 : 118).isActive = true
+        widthAnchor.constraint(greaterThanOrEqualToConstant: minWidth ?? (selected ? 132 : 118)).isActive = true
+        NSLayoutConstraint.activate([
+            iconView.widthAnchor.constraint(equalToConstant: 15),
+            iconView.heightAnchor.constraint(equalToConstant: 15),
+            content.centerXAnchor.constraint(equalTo: centerXAnchor),
+            content.centerYAnchor.constraint(equalTo: centerYAnchor),
+            content.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor, constant: 16),
+            content.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -16)
+        ])
     }
 
     required init?(coder: NSCoder) {
@@ -111,6 +138,28 @@ final class SymbolButton: PointingButton {
         translatesAutoresizingMaskIntoConstraints = false
         widthAnchor.constraint(equalToConstant: filled ? 44 : 36).isActive = true
         heightAnchor.constraint(equalToConstant: filled ? 44 : 36).isActive = true
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+}
+
+final class DisabledSymbolButton: NSButton {
+    init(symbol: String, tint: NSColor = Palette.secondaryText, filled: Bool = false) {
+        super.init(frame: .zero)
+        title = ""
+        image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+        imagePosition = .imageOnly
+        isBordered = false
+        isEnabled = false
+        contentTintColor = tint.withAlphaComponent(filled ? 0.82 : 0.42)
+        wantsLayer = true
+        layer?.cornerRadius = filled ? 20 : 10
+        layer?.backgroundColor = filled ? Palette.surfaceHigh.withAlphaComponent(0.7).cgColor : NSColor.clear.cgColor
+        translatesAutoresizingMaskIntoConstraints = false
+        widthAnchor.constraint(equalToConstant: filled ? 40 : 34).isActive = true
+        heightAnchor.constraint(equalToConstant: filled ? 40 : 34).isActive = true
     }
 
     required init?(coder: NSCoder) {
