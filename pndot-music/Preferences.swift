@@ -14,29 +14,26 @@ enum AppTheme: String {
 final class AppPreferences {
     static let shared = AppPreferences()
 
-    private let languageKey = "app.language"
-    private let themeKey = "app.theme"
-
     var language: AppLanguage {
         get {
-            guard let raw = UserDefaults.standard.string(forKey: languageKey),
+            guard let raw = UserDefaults.standard.string(forKey: AppDefaults.Keys.language),
                   let language = AppLanguage(rawValue: raw) else {
                 return .chinese
             }
             return language
         }
-        set { UserDefaults.standard.set(newValue.rawValue, forKey: languageKey) }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: AppDefaults.Keys.language) }
     }
 
     var theme: AppTheme {
         get {
-            guard let raw = UserDefaults.standard.string(forKey: themeKey),
+            guard let raw = UserDefaults.standard.string(forKey: AppDefaults.Keys.theme),
                   let theme = AppTheme(rawValue: raw) else {
                 return .light
             }
             return theme
         }
-        set { UserDefaults.standard.set(newValue.rawValue, forKey: themeKey) }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: AppDefaults.Keys.theme) }
     }
 }
 
@@ -49,7 +46,6 @@ enum L10n {
     private static let zhHans: [String: String] = [
         "library.section": "资料库",
         "nav.library": "资料库",
-        "nav.playlists": "歌单",
         "nav.settings": "设置",
         "search.placeholder": "搜索资料库...",
         "search.clear": "清空搜索",
@@ -74,19 +70,6 @@ enum L10n {
         "library.trackName": "歌曲",
         "library.source": "来源",
         "library.kind": "格式",
-        "playlists.empty.title": "还没有歌单",
-        "playlists.empty.subtitle": "导入音乐后，你可以把喜欢的歌曲整理成歌单。",
-        "playlists.title": "歌单",
-        "playlists.subtitle": "你创建的歌曲集合会显示在这里。",
-        "playlists.default": "我喜欢的音乐",
-        "playlists.default.subtitle": "默认歌单",
-        "playlists.count": "%d 首歌曲",
-        "playlists.create": "新建歌单",
-        "playlists.create.title": "新建歌单",
-        "playlists.create.placeholder": "歌单名称",
-        "playlists.untitled": "未命名歌单",
-        "playlists.addTo": "加入歌单",
-        "playlists.newAndAdd": "新建歌单并加入",
         "common.create": "创建",
         "common.cancel": "取消",
         "appearance.title": "外观",
@@ -127,6 +110,7 @@ enum L10n {
         "player.order.sequence": "顺序播放",
         "player.order.repeatAll": "列表循环",
         "player.order.repeatOne": "单曲循环",
+        "player.order.shuffle": "随机播放",
         "player.volume": "音量",
         "player.mute": "静音",
         "player.unmute": "取消静音",
@@ -163,7 +147,6 @@ enum L10n {
     private static let en: [String: String] = [
         "library.section": "Library",
         "nav.library": "Library",
-        "nav.playlists": "Playlists",
         "nav.settings": "Settings",
         "search.placeholder": "Search library...",
         "search.clear": "Clear search",
@@ -188,19 +171,6 @@ enum L10n {
         "library.trackName": "Track",
         "library.source": "Source",
         "library.kind": "Kind",
-        "playlists.empty.title": "No playlists yet",
-        "playlists.empty.subtitle": "After importing music, you can organize favorite tracks into playlists.",
-        "playlists.title": "Playlists",
-        "playlists.subtitle": "Your own curated collections appear here.",
-        "playlists.default": "Favorite Music",
-        "playlists.default.subtitle": "Default playlist",
-        "playlists.count": "%d tracks",
-        "playlists.create": "New Playlist",
-        "playlists.create.title": "New Playlist",
-        "playlists.create.placeholder": "Playlist name",
-        "playlists.untitled": "Untitled Playlist",
-        "playlists.addTo": "Add to Playlist",
-        "playlists.newAndAdd": "New Playlist and Add",
         "common.create": "Create",
         "common.cancel": "Cancel",
         "appearance.title": "Appearance",
@@ -241,6 +211,7 @@ enum L10n {
         "player.order.sequence": "Sequential Play",
         "player.order.repeatAll": "Repeat All",
         "player.order.repeatOne": "Repeat One",
+        "player.order.shuffle": "Shuffle",
         "player.volume": "Volume",
         "player.mute": "Mute",
         "player.unmute": "Unmute",

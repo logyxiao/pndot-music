@@ -20,8 +20,7 @@ final class AudioPlayerController: NSObject {
         let wasPlaying: Bool
     }
 
-    private let playbackStateKey = "player.playback.state"
-    private var isLoadingTrack = false
+    private var loadGeneration = 0
     private var player: AVPlayer?
     private var currentItemEndObserver: NSObjectProtocol?
     private var loadedDuration: TimeInterval = 0
@@ -72,7 +71,7 @@ final class AudioPlayerController: NSObject {
 
     func restorePlaybackState(from tracks: [MusicTrack]) {
         guard currentTrack == nil,
-              let data = UserDefaults.standard.data(forKey: playbackStateKey),
+              let data = UserDefaults.standard.data(forKey: AppDefaults.Keys.playbackState),
               let state = try? JSONDecoder().decode(PersistedPlaybackState.self, from: data) else {
             return
         }
@@ -96,7 +95,6 @@ final class AudioPlayerController: NSObject {
     }
 
     func play(_ track: MusicTrack, in tracks: [MusicTrack]) {
-        guard !isLoadingTrack else { return }
         queue = tracks
         currentIndex = tracks.firstIndex { $0.id == track.id }
         start(track)
@@ -203,19 +201,16 @@ final class AudioPlayerController: NSObject {
         }
     }
 
-    func toggleShuffle() {
-        isShuffleEnabled.toggle()
-        notifyChanged()
-    }
-
-    func cycleRepeatMode() {
-        switch repeatMode {
-        case .off:
-            repeatMode = .all
-        case .all:
-            repeatMode = .one
-        case .one:
+    func cyclePlaybackOrderMode() {
+        if isShuffleEnabled {
+            isShuffleEnabled = false
             repeatMode = .off
+        } else if repeatMode == .one {
+            repeatMode = .off
+            isShuffleEnabled = true
+        } else {
+            repeatMode = .one
+            isShuffleEnabled = false
         }
         notifyChanged()
     }
@@ -249,8 +244,8 @@ final class AudioPlayerController: NSObject {
     }
 
     private func load(_ track: MusicTrack, shouldPlay: Bool, position: TimeInterval) {
-        guard !isLoadingTrack else { return }
-        isLoadingTrack = true
+        loadGeneration += 1
+        let generation = loadGeneration
         currentTrack = track
         errorMessage = nil
         player?.pause()
@@ -261,7 +256,6 @@ final class AudioPlayerController: NSObject {
         let url = track.fileURL
         guard FileManager.default.fileExists(atPath: url.path) else {
             errorMessage = L10n.text("player.error.missing")
-            isLoadingTrack = false
             notifyChanged()
             return
         }
@@ -269,11 +263,10 @@ final class AudioPlayerController: NSObject {
         let asset = AVURLAsset(url: url)
         asset.loadValuesAsynchronously(forKeys: ["duration", "playable"]) { [weak self] in
             DispatchQueue.main.async {
-                guard let self else { return }
+                guard let self, self.loadGeneration == generation else { return }
                 var error: NSError?
                 guard asset.statusOfValue(forKey: "playable", error: &error) == .loaded, asset.isPlayable else {
                     self.errorMessage = String(format: L10n.text("player.error.unsupported"), track.fileExtension)
-                    self.isLoadingTrack = false
                     self.notifyChanged()
                     return
                 }
@@ -292,18 +285,16 @@ final class AudioPlayerController: NSObject {
                 let restoredPosition = self.duration > 0 ? min(max(0, position), self.duration) : max(0, position)
                 if restoredPosition > 0 {
                     self.seek(to: restoredPosition, shouldResume: shouldPlay) { [weak self, weak newPlayer] in
-                        guard let self, self.player === newPlayer else { return }
+                        guard let self, self.loadGeneration == generation, self.player === newPlayer else { return }
                         if shouldPlay {
                             newPlayer?.play()
                         }
-                        self.isLoadingTrack = false
                         self.notifyChanged()
                     }
                 } else {
                     if shouldPlay {
                         newPlayer.play()
                     }
-                    self.isLoadingTrack = false
                     self.notifyChanged()
                 }
             }
@@ -385,7 +376,7 @@ final class AudioPlayerController: NSObject {
             wasPlaying: wasPlaying
         )
         if let data = try? JSONEncoder().encode(state) {
-            UserDefaults.standard.set(data, forKey: playbackStateKey)
+            UserDefaults.standard.set(data, forKey: AppDefaults.Keys.playbackState)
         }
     }
 }

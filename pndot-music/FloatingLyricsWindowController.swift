@@ -10,16 +10,13 @@ private final class FloatingLyricsWindow: NSWindow {
 final class FloatingLyricsWindowController: NSWindowController, NSWindowDelegate {
     static let shared = FloatingLyricsWindowController()
 
-    private let frameKey = "floatingLyrics.window.frame"
-    private let pinnedKey = "floatingLyrics.window.pinned"
-    private let visibleKey = "floatingLyrics.window.visible"
     private let defaultSize = NSSize(width: 760, height: 136)
     private lazy var lyricsView = FloatingLyricsView(controller: self)
 
     var isPinned: Bool {
-        get { UserDefaults.standard.bool(forKey: pinnedKey) }
+        get { UserDefaults.standard.bool(forKey: AppDefaults.Keys.floatingLyricsPinned) }
         set {
-            UserDefaults.standard.set(newValue, forKey: pinnedKey)
+            UserDefaults.standard.set(newValue, forKey: AppDefaults.Keys.floatingLyricsPinned)
             applyPinnedState()
             lyricsView.updatePinnedState()
         }
@@ -41,23 +38,23 @@ final class FloatingLyricsWindowController: NSWindowController, NSWindowDelegate
         enforceFixedSize()
         window.makeKeyAndOrderFront(nil)
         window.orderFrontRegardless()
-        UserDefaults.standard.set(true, forKey: visibleKey)
+        UserDefaults.standard.set(true, forKey: AppDefaults.Keys.floatingLyricsVisible)
         lyricsView.activate()
     }
 
     func restoreIfNeeded() {
-        guard UserDefaults.standard.bool(forKey: visibleKey) else { return }
+        guard UserDefaults.standard.bool(forKey: AppDefaults.Keys.floatingLyricsVisible) else { return }
         showOrFocus()
     }
 
     func persistVisibilityState() {
-        UserDefaults.standard.set(window?.isVisible == true, forKey: visibleKey)
+        UserDefaults.standard.set(window?.isVisible == true, forKey: AppDefaults.Keys.floatingLyricsVisible)
     }
 
     func closeFloatingWindow() {
         lyricsView.deactivate()
         saveWindowFrame()
-        UserDefaults.standard.set(false, forKey: visibleKey)
+        UserDefaults.standard.set(false, forKey: AppDefaults.Keys.floatingLyricsVisible)
         close()
     }
 
@@ -79,7 +76,7 @@ final class FloatingLyricsWindowController: NSWindowController, NSWindowDelegate
     func windowWillClose(_ notification: Notification) {
         lyricsView.deactivate()
         saveWindowFrame()
-        UserDefaults.standard.set(false, forKey: visibleKey)
+        UserDefaults.standard.set(false, forKey: AppDefaults.Keys.floatingLyricsVisible)
     }
 
     private func createWindow() {
@@ -117,7 +114,7 @@ final class FloatingLyricsWindowController: NSWindowController, NSWindowDelegate
     }
 
     private func restoredFrame() -> NSRect? {
-        guard let rawFrame = UserDefaults.standard.string(forKey: frameKey) else { return nil }
+        guard let rawFrame = UserDefaults.standard.string(forKey: AppDefaults.Keys.floatingLyricsFrame) else { return nil }
         let frame = NSRectFromString(rawFrame)
         guard frame.origin.x.isFinite,
               frame.origin.y.isFinite else {
@@ -147,7 +144,7 @@ final class FloatingLyricsWindowController: NSWindowController, NSWindowDelegate
 
     private func saveWindowFrame() {
         guard let window else { return }
-        UserDefaults.standard.set(NSStringFromRect(window.frame), forKey: frameKey)
+        UserDefaults.standard.set(NSStringFromRect(window.frame), forKey: AppDefaults.Keys.floatingLyricsFrame)
     }
 
     private func enforceFixedSize() {
@@ -162,7 +159,6 @@ private final class FloatingLyricsView: NSView {
     private weak var controller: FloatingLyricsWindowController?
     private let audioPlayer = AudioPlayerController.shared
     private let lyricsStore = LyricsStore.shared
-    private let lyricsOffsetKey = "player.lyrics.timeOffset"
     private let currentLineView = FloatingKaraokeLyricLineView()
     private let toolbarContainer = NSVisualEffectView()
     private let pinButton = FloatingLyricsButton(symbol: "pin", fallbackSymbol: "pin.fill", toolTip: L10n.text("player.floating.pin"))
@@ -179,7 +175,7 @@ private final class FloatingLyricsView: NSView {
     private var currentLyricsLine: LyricsLine?
 
     private var lyricsTimeOffset: TimeInterval {
-        UserDefaults.standard.double(forKey: lyricsOffsetKey)
+        UserDefaults.standard.double(forKey: AppDefaults.Keys.lyricsTimeOffset)
     }
 
     init(controller: FloatingLyricsWindowController) {
