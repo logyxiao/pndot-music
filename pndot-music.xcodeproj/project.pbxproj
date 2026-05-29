@@ -18,6 +18,8 @@
 		000000000000000000000029 /* MusicLibraryStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000001A /* MusicLibraryStore.swift */; };
 		00000000000000000000002A /* AudioPlayerController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000001B /* AudioPlayerController.swift */; };
 		00000000000000000000002B /* LyricsStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000001C /* LyricsStore.swift */; };
+		00000000000000000000002C /* FloatingLyricsWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000001D /* FloatingLyricsWindowController.swift */; };
+		00000000000000000000002D /* LyricsTiming.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000001E /* LyricsTiming.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -34,6 +36,8 @@
 		00000000000000000000001A /* MusicLibraryStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MusicLibraryStore.swift; sourceTree = "<group>"; };
 		00000000000000000000001B /* AudioPlayerController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioPlayerController.swift; sourceTree = "<group>"; };
 		00000000000000000000001C /* LyricsStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LyricsStore.swift; sourceTree = "<group>"; };
+		00000000000000000000001D /* FloatingLyricsWindowController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FloatingLyricsWindowController.swift; sourceTree = "<group>"; };
+		00000000000000000000001E /* LyricsTiming.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LyricsTiming.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -66,6 +70,8 @@
 				00000000000000000000001A /* MusicLibraryStore.swift */,
 				00000000000000000000001B /* AudioPlayerController.swift */,
 				00000000000000000000001C /* LyricsStore.swift */,
+				00000000000000000000001E /* LyricsTiming.swift */,
+				00000000000000000000001D /* FloatingLyricsWindowController.swift */,
 				000000000000000000000018 /* Preferences.swift */,
 				000000000000000000000012 /* Palette.swift */,
 				000000000000000000000015 /* Assets.xcassets */,
@@ -159,6 +165,8 @@
 				000000000000000000000029 /* MusicLibraryStore.swift in Sources */,
 				00000000000000000000002A /* AudioPlayerController.swift in Sources */,
 				00000000000000000000002B /* LyricsStore.swift in Sources */,
+				00000000000000000000002D /* LyricsTiming.swift in Sources */,
+				00000000000000000000002C /* FloatingLyricsWindowController.swift in Sources */,
 				000000000000000000000027 /* Preferences.swift in Sources */,
 				000000000000000000000022 /* Palette.swift in Sources */,
 			);

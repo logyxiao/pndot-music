@@ -112,9 +112,9 @@ final class StyledSearchField: NSView, NSTextFieldDelegate {
 
     private func updateAppearance() {
         let accent = NSColor.keyboardFocusIndicatorColor
-        let idleBackground = Palette.isDark ? NSColor.white.withAlphaComponent(0.08) : NSColor.white.withAlphaComponent(0.58)
-        let focusedBackground = Palette.isDark ? NSColor.white.withAlphaComponent(0.13) : NSColor.white.withAlphaComponent(0.9)
-        let idleBorder = Palette.isDark ? NSColor.white.withAlphaComponent(0.1) : NSColor.black.withAlphaComponent(0.08)
+        let idleBackground = NSColor.clear
+        let focusedBackground = NSColor.clear
+        let idleBorder = NSColor.clear
 
         textField.textColor = Palette.text
         textField.placeholderAttributedString = NSAttributedString(
@@ -127,10 +127,10 @@ final class StyledSearchField: NSView, NSTextFieldDelegate {
         iconView.contentTintColor = isFieldFocused ? accent : Palette.secondaryText.withAlphaComponent(0.66)
         clearButton.contentTintColor = Palette.secondaryText.withAlphaComponent(0.48)
         layer?.backgroundColor = (isFieldFocused ? focusedBackground : idleBackground).cgColor
-        layer?.borderWidth = isFieldFocused ? 1.5 : 1
+        layer?.borderWidth = 0
         layer?.borderColor = (isFieldFocused ? accent.withAlphaComponent(0.82) : idleBorder).cgColor
-        layer?.shadowColor = isFieldFocused ? accent.withAlphaComponent(0.2).cgColor : NSColor.clear.cgColor
-        layer?.shadowOpacity = isFieldFocused ? 1 : 0
+        layer?.shadowColor = NSColor.clear.cgColor
+        layer?.shadowOpacity = 0
         layer?.shadowRadius = isFieldFocused ? 5 : 0
         layer?.shadowOffset = .zero
     }
@@ -214,7 +214,7 @@ final class KaraokeLyricLineView: NSView {
     private var isActiveLine: Bool
     private var distanceFromActive: Int
     private var revealProgress: CGFloat
-    private var fixedHeightConstraint: NSLayoutConstraint?
+    private let fixedHeight: CGFloat = 48
 
     init(text: String, active: Bool, distanceFromActive: Int, revealProgress: CGFloat = 0) {
         self.text = text
@@ -224,9 +224,9 @@ final class KaraokeLyricLineView: NSView {
         super.init(frame: .zero)
         wantsLayer = true
         layer?.backgroundColor = NSColor.clear.cgColor
+        layer?.contentsScale = NSScreen.main?.backingScaleFactor ?? 2
         translatesAutoresizingMaskIntoConstraints = false
-        fixedHeightConstraint = heightAnchor.constraint(equalToConstant: active ? 38 : 28)
-        fixedHeightConstraint?.isActive = true
+        heightAnchor.constraint(equalToConstant: fixedHeight).isActive = true
     }
 
     required init?(coder: NSCoder) {
@@ -237,7 +237,6 @@ final class KaraokeLyricLineView: NSView {
         guard active != isActiveLine || distanceFromActive != self.distanceFromActive else { return }
         isActiveLine = active
         self.distanceFromActive = distanceFromActive
-        fixedHeightConstraint?.constant = active ? 38 : 28
         needsDisplay = true
     }
 
@@ -251,28 +250,34 @@ final class KaraokeLyricLineView: NSView {
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
 
-        let fontSize: CGFloat = isActiveLine ? 23 : (distanceFromActive == 1 ? 17 : 15)
-        let font = NSFont.systemFont(ofSize: fontSize, weight: isActiveLine ? .semibold : .regular)
+        let baseFontSize: CGFloat = isActiveLine ? 22 : (distanceFromActive == 1 ? 16 : 14)
+        let fontWeight: NSFont.Weight = isActiveLine ? .semibold : .regular
+        let font = fittedFont(baseSize: baseFontSize, weight: fontWeight, maxWidth: bounds.width - 20)
         let baseAlpha: CGFloat
         if isActiveLine {
             baseAlpha = Palette.isDark ? 0.5 : 0.42
         } else {
             baseAlpha = distanceFromActive == 1 ? 0.72 : 0.46
         }
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.alignment = .center
+        paragraph.lineBreakMode = .byTruncatingTail
         let attributes: [NSAttributedString.Key: Any] = [
             .font: font,
-            .foregroundColor: Palette.secondaryText.withAlphaComponent(baseAlpha)
+            .foregroundColor: Palette.secondaryText.withAlphaComponent(baseAlpha),
+            .paragraphStyle: paragraph
         ]
         let highlightAttributes: [NSAttributedString.Key: Any] = [
             .font: font,
-            .foregroundColor: Palette.primary
+            .foregroundColor: Palette.primary,
+            .paragraphStyle: paragraph
         ]
         let attributed = NSAttributedString(string: text, attributes: attributes)
         let highlighted = NSAttributedString(string: text, attributes: highlightAttributes)
         let textSize = attributed.size()
-        let textWidth = min(textSize.width, bounds.width)
+        let textWidth = min(textSize.width, max(0, bounds.width - 20))
         let origin = NSPoint(
-            x: max(0, bounds.midX - textSize.width / 2),
+            x: max(10, bounds.midX - textWidth / 2),
             y: max(0, bounds.midY - textSize.height / 2)
         )
         attributed.draw(at: origin)
@@ -288,6 +293,23 @@ final class KaraokeLyricLineView: NSView {
         NSBezierPath(rect: clipRect).addClip()
         highlighted.draw(at: origin)
         NSGraphicsContext.restoreGraphicsState()
+    }
+
+    private func fittedFont(baseSize: CGFloat, weight: NSFont.Weight, maxWidth: CGFloat) -> NSFont {
+        guard maxWidth > 24 else {
+            return .systemFont(ofSize: baseSize, weight: weight)
+        }
+
+        var size = baseSize
+        while size > (isActiveLine ? 15 : 12) {
+            let font = NSFont.systemFont(ofSize: size, weight: weight)
+            let measured = (text as NSString).size(withAttributes: [.font: font]).width
+            if measured <= maxWidth {
+                return font
+            }
+            size -= 0.5
+        }
+        return .systemFont(ofSize: size, weight: weight)
     }
 }
 

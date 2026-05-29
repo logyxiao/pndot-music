@@ -19,6 +19,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.appIconController.update()
         }
         showMainWindow()
+        FloatingLyricsWindowController.shared.restoreIfNeeded()
         NSApp.activate(ignoringOtherApps: true)
     }
 
@@ -65,6 +66,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         AudioPlayerController.shared.persistPlaybackState()
+        FloatingLyricsWindowController.shared.persistVisibilityState()
     }
 
     private func positionOnMainScreen(_ window: NSWindow) {

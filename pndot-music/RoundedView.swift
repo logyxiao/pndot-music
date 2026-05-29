@@ -127,26 +127,174 @@ final class ActionButton: PointingButton {
 }
 
 final class SymbolButton: PointingButton {
+    private static let filledAnimationStartTime = CACurrentMediaTime()
+    private let filled: Bool
+    private var symbol: String
+    private let pointSize: CGFloat
+    private let tint: NSColor
+    private var animationStartTime = CACurrentMediaTime()
+    private var animationTimer: Timer?
+
     init(symbol: String, pointSize: CGFloat = 18, tint: NSColor = Palette.secondaryText, filled: Bool = false, toolTip: String? = nil, target: AnyObject? = nil, action: Selector? = nil) {
+        self.filled = filled
+        self.symbol = symbol
+        self.pointSize = pointSize
+        self.tint = tint
         super.init(frame: .zero)
         title = ""
         self.toolTip = toolTip
-        image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
-        imagePosition = .imageOnly
+        imagePosition = .noImage
         isBordered = false
         self.target = target
         self.action = action
         contentTintColor = tint
         wantsLayer = true
-        layer?.cornerRadius = filled ? 22 : 10
-        layer?.backgroundColor = filled ? Palette.primary.cgColor : NSColor.clear.cgColor
+        layer?.cornerRadius = filled ? 24 : 10
+        layer?.backgroundColor = NSColor.clear.cgColor
         translatesAutoresizingMaskIntoConstraints = false
-        widthAnchor.constraint(equalToConstant: filled ? 44 : 36).isActive = true
-        heightAnchor.constraint(equalToConstant: filled ? 44 : 36).isActive = true
+        widthAnchor.constraint(equalToConstant: filled ? 48 : 36).isActive = true
+        heightAnchor.constraint(equalToConstant: filled ? 48 : 36).isActive = true
+
+        if filled {
+            startLiquidAnimation()
+        } else {
+            image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+            imagePosition = .imageOnly
+        }
     }
 
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
+    }
+
+    func updateSymbol(_ symbol: String, toolTip: String? = nil) {
+        guard filled else {
+            image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+            self.toolTip = toolTip
+            return
+        }
+        self.symbol = symbol
+        self.toolTip = toolTip
+        needsDisplay = true
+    }
+
+    deinit {
+        animationTimer?.invalidate()
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil {
+            animationTimer?.invalidate()
+            animationTimer = nil
+        } else if filled, animationTimer == nil {
+            startLiquidAnimation()
+        }
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        guard filled else { return }
+
+        let elapsed = CACurrentMediaTime() - Self.filledAnimationStartTime
+        let beat = (sin(elapsed * 1.8) + 1) / 2
+        let scale = CGFloat(1 + beat * 0.04)
+        let blobRect = bounds.insetBy(dx: 5.4 - beat * 0.8, dy: 5.4 - beat * 0.8)
+        let width = blobRect.width * scale
+        let height = blobRect.height * CGFloat(1 + sin(elapsed * 1.35) * 0.025)
+        let buttonRect = NSRect(
+            x: bounds.midX - width / 2,
+            y: bounds.midY - height / 2,
+            width: width,
+            height: height
+        )
+        let blobPath = organicBlobPath(in: buttonRect, elapsed: elapsed, intensity: 1)
+
+        NSGraphicsContext.saveGraphicsState()
+        let shadow = NSShadow()
+        shadow.shadowColor = Palette.primary.withAlphaComponent(Palette.isDark ? 0.22 : 0.14)
+        shadow.shadowBlurRadius = 8
+        shadow.shadowOffset = NSSize(width: 0, height: -2)
+        shadow.set()
+        Palette.primaryContainer.setFill()
+        blobPath.fill()
+        NSGraphicsContext.restoreGraphicsState()
+
+        Palette.primary.withAlphaComponent(Palette.isDark ? 0.32 : 0.2).setStroke()
+        blobPath.lineWidth = 1
+        blobPath.stroke()
+
+        let image = tintedSymbolImage(symbol: symbol, color: Palette.isDark ? Palette.background : Palette.primary)
+        let imageSize = NSSize(width: pointSize + 4, height: pointSize + 4)
+        let imageRect = NSRect(
+            x: bounds.midX - imageSize.width / 2 + (symbol.contains("play") ? 1.5 : 0),
+            y: bounds.midY - imageSize.height / 2,
+            width: imageSize.width,
+            height: imageSize.height
+        )
+        image.draw(in: imageRect, from: .zero, operation: .sourceOver, fraction: 1)
+    }
+
+    private func tintedSymbolImage(symbol: String, color: NSColor) -> NSImage {
+        guard let baseImage = NSImage(systemSymbolName: symbol, accessibilityDescription: nil) else { return NSImage() }
+        let image = baseImage.copy() as? NSImage ?? baseImage
+        image.lockFocus()
+        color.set()
+        NSRect(origin: .zero, size: image.size).fill(using: .sourceAtop)
+        image.unlockFocus()
+        image.isTemplate = false
+        return image
+    }
+
+    private func organicBlobPath(in rect: NSRect, elapsed: TimeInterval, intensity: Double) -> NSBezierPath {
+        let center = NSPoint(x: rect.midX, y: rect.midY)
+        let baseRadiusX = rect.width / 2
+        let baseRadiusY = rect.height / 2
+        let points = 16
+        let path = NSBezierPath()
+        var anchors: [NSPoint] = []
+
+        for index in 0..<points {
+            let angle = Double(index) / Double(points) * Double.pi * 2
+            let wave = sin(angle * 3 + elapsed * 0.82) * 0.058 + cos(angle * 5 - elapsed * 0.68) * 0.032
+            let radius = 1 + CGFloat(wave * intensity)
+            anchors.append(NSPoint(
+                x: center.x + cos(angle) * baseRadiusX * radius,
+                y: center.y + sin(angle) * baseRadiusY * radius
+            ))
+        }
+
+        guard let first = anchors.first else { return path }
+        path.move(to: first)
+        for index in 0..<anchors.count {
+            let current = anchors[index]
+            let next = anchors[(index + 1) % anchors.count]
+            let previous = anchors[(index - 1 + anchors.count) % anchors.count]
+            let following = anchors[(index + 2) % anchors.count]
+            let controlScale: CGFloat = 0.16
+            let control1 = NSPoint(
+                x: current.x + (next.x - previous.x) * controlScale,
+                y: current.y + (next.y - previous.y) * controlScale
+            )
+            let control2 = NSPoint(
+                x: next.x - (following.x - current.x) * controlScale,
+                y: next.y - (following.y - current.y) * controlScale
+            )
+            path.curve(to: next, controlPoint1: control1, controlPoint2: control2)
+        }
+        path.close()
+        return path
+    }
+
+    private func startLiquidAnimation() {
+        animationStartTime = CACurrentMediaTime()
+        animationTimer?.invalidate()
+        animationTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 24.0, repeats: true) { [weak self] _ in
+            self?.needsDisplay = true
+        }
+        if let animationTimer {
+            RunLoop.main.add(animationTimer, forMode: .common)
+        }
     }
 }
 

@@ -237,6 +237,19 @@ final class MusicLibraryStore {
         favoriteTrackIDs.contains(trackID)
     }
 
+    func deleteTrack(_ trackID: String) {
+        let originalCount = tracks.count
+        tracks.removeAll { $0.id == trackID }
+        guard tracks.count != originalCount else { return }
+        favoriteTrackIDs.remove(trackID)
+        for index in playlists.indices {
+            playlists[index].trackIDs.removeAll { $0 == trackID }
+        }
+        save()
+        NotificationCenter.default.post(name: .libraryFavoritesDidChange, object: nil)
+        NotificationCenter.default.post(name: .libraryPlaylistsDidChange, object: nil)
+    }
+
     private func load() {
         let decoder = JSONDecoder()
         if let data = UserDefaults.standard.data(forKey: tracksKey),

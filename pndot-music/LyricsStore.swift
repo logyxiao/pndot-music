@@ -3,10 +3,17 @@ import Foundation
 struct LyricsLine: Equatable {
     let time: TimeInterval
     let text: String
+    let wordTimings: [LyricsWordTiming]
+}
+
+struct LyricsWordTiming: Equatable {
+    let time: TimeInterval
+    let characterIndex: Int
 }
 
 struct LyricsDocument: Equatable {
     let sourcePath: String
+    let timingOffset: TimeInterval
     let lines: [LyricsLine]
 
     func activeLineIndex(at time: TimeInterval) -> Int? {
@@ -77,17 +84,18 @@ final class LyricsStore {
 
     private func parseLyrics(at url: URL) -> LyricsDocument? {
         guard let content = readText(at: url) else { return nil }
+        let timingOffset = parseDocumentOffset(in: content)
         let lines = content
             .components(separatedBy: .newlines)
-            .flatMap(parseLine(_:))
+            .flatMap { parseLine($0, timingOffset: timingOffset) }
             .filter { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
             .sorted { $0.time < $1.time }
 
         guard !lines.isEmpty else { return nil }
-        return LyricsDocument(sourcePath: url.path, lines: lines)
+        return LyricsDocument(sourcePath: url.path, timingOffset: timingOffset, lines: lines)
     }
 
-    private func parseLine(_ rawLine: String) -> [LyricsLine] {
+    private func parseLine(_ rawLine: String, timingOffset: TimeInterval) -> [LyricsLine] {
         var times: [TimeInterval] = []
         var lyricText = rawLine
         var cursor = rawLine.startIndex
@@ -104,8 +112,13 @@ final class LyricsStore {
         }
 
         guard !times.isEmpty else { return [] }
-        let text = lyricText.trimmingCharacters(in: .whitespacesAndNewlines)
-        return times.map { LyricsLine(time: $0, text: text) }
+        let parsedText = parseLyricText(lyricText, timingOffset: timingOffset)
+        let text = parsedText.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let leadingTrim = parsedText.text.prefix { $0.isWhitespace }.count
+        let wordTimings = parsedText.wordTimings
+            .map { LyricsWordTiming(time: $0.time, characterIndex: max(0, $0.characterIndex - leadingTrim)) }
+            .filter { $0.characterIndex <= text.count }
+        return times.map { LyricsLine(time: adjustedTime($0, timingOffset: timingOffset), text: text, wordTimings: wordTimings) }
     }
 
     private func parseTimeTag(_ tag: String) -> TimeInterval? {
@@ -116,6 +129,47 @@ final class LyricsStore {
             return nil
         }
         return minutes * 60 + seconds
+    }
+
+    private func adjustedTime(_ time: TimeInterval, timingOffset: TimeInterval) -> TimeInterval {
+        max(0, time - timingOffset)
+    }
+
+    private func parseDocumentOffset(in content: String) -> TimeInterval {
+        for rawLine in content.components(separatedBy: .newlines) {
+            let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard line.lowercased().hasPrefix("[offset:"),
+                  let closing = line.firstIndex(of: "]") else { continue }
+            let valueStart = line.index(line.startIndex, offsetBy: 8)
+            let value = line[valueStart..<closing].trimmingCharacters(in: .whitespacesAndNewlines)
+            if let milliseconds = Double(value) {
+                return milliseconds / 1000
+            }
+        }
+        return 0
+    }
+
+    private func parseLyricText(_ text: String, timingOffset: TimeInterval) -> (text: String, wordTimings: [LyricsWordTiming]) {
+        var cleaned = ""
+        var wordTimings: [LyricsWordTiming] = []
+        var index = text.startIndex
+
+        while index < text.endIndex {
+            if text[index] == "<",
+               let closing = text[index...].firstIndex(of: ">") {
+                let tagStart = text.index(after: index)
+                let tag = String(text[tagStart..<closing])
+                if let time = parseTimeTag(tag) {
+                    wordTimings.append(LyricsWordTiming(time: adjustedTime(time, timingOffset: timingOffset), characterIndex: cleaned.count))
+                    index = text.index(after: closing)
+                    continue
+                }
+            }
+            cleaned.append(text[index])
+            index = text.index(after: index)
+        }
+
+        return (cleaned, wordTimings)
     }
 
     private func readText(at url: URL) -> String? {

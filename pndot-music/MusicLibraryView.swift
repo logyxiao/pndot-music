@@ -36,18 +36,21 @@ final class MusicLibraryView: NSView {
     private var topBar: NSView?
     private var playerBar: NSView?
     private var playerBarConstraints: [NSLayoutConstraint] = []
+    private weak var playerCurrentTimeLabel: NSTextField?
+    private weak var playerDurationLabel: NSTextField?
+    private weak var playerProgressSlider: PlayerSlider?
+    private weak var playPauseButton: SymbolButton?
+    private var renderedPlayerTrackID: String?
+    private var renderedPlayerErrorMessage: String?
     private var progressTimer: Timer?
-    private var playlistSelectionPopover: NSPopover?
-    private var playlistSelectionTrackID: String?
     private var lastRenderedLyricsKey: String?
     private var lastProgressInteractionTime: TimeInterval = 0
-    private var lastPlayerBarRenderTime: TimeInterval = 0
     private weak var activeLyricsLineView: KaraokeLyricLineView?
     private weak var lyricsScrollView: NSScrollView?
     private weak var lyricsDocumentView: NSView?
     private var lyricLineViews: [KaraokeLyricLineView] = []
     private var renderedLyricsActiveIndex: Int?
-    private var activeLyricsText = ""
+    private var activeLyricsLine: LyricsLine?
     private var activeLyricsStartTime: TimeInterval = 0
     private var activeLyricsEndTime: TimeInterval = 0
     private var lyricsTimeOffset: TimeInterval {
@@ -408,9 +411,52 @@ final class MusicLibraryView: NSView {
         show(page: previousContentPage)
     }
 
+    @objc private func floatingLyricsPressed(_ sender: NSButton) {
+        FloatingLyricsWindowController.shared.showOrFocus()
+    }
+
+    @objc private func outputDevicePressed(_ sender: NSButton) {
+        let menu = NSMenu()
+        let devices = [t("topbar.device.system"), t("topbar.device.builtIn"), t("topbar.device.external")]
+        for device in devices {
+            let item = NSMenuItem(title: device, action: #selector(outputDeviceMenuItemPressed(_:)), keyEquivalent: "")
+            item.target = self
+            item.state = audioPlayer.outputDeviceName == device ? .on : .off
+            menu.addItem(item)
+        }
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.height + 2), in: sender)
+    }
+
+    @objc private func outputDeviceMenuItemPressed(_ sender: NSMenuItem) {
+        audioPlayer.setOutputDeviceName(sender.title)
+    }
+
+    @objc private func airPlayPressed(_ sender: NSButton) {
+        audioPlayer.toggleAirPlay()
+    }
+
+    @objc private func morePressed(_ sender: NSButton) {
+        let menu = NSMenu()
+        let delete = NSMenuItem(title: t("player.deleteCurrent"), action: #selector(deleteCurrentTrackPressed(_:)), keyEquivalent: "")
+        delete.target = self
+        delete.isEnabled = audioPlayer.currentTrack != nil
+        menu.addItem(delete)
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.height + 2), in: sender)
+    }
+
+    @objc private func deleteCurrentTrackPressed(_ sender: NSMenuItem) {
+        audioPlayer.removeCurrentTrackFromLibrary()
+        configureSidebar()
+        rebuildPlayerBar()
+        show(page: currentPage)
+    }
+
     @objc private func audioPlaybackChanged(_ notification: Notification) {
-        if !isProgressInteractionRecent {
+        if renderedPlayerTrackID != audioPlayer.currentTrack?.id || renderedPlayerErrorMessage != audioPlayer.errorMessage {
             rebuildPlayerBar()
+        } else {
+            updatePlayPauseButton()
+            updatePlayerProgressDisplay()
         }
         refreshLyricsPage()
         updateActiveLyricsHighlight()
@@ -427,17 +473,9 @@ final class MusicLibraryView: NSView {
         show(page: previousContentPage)
     }
 
-    @objc private func toggleFavoritePressed(_ sender: NSButton) {
-        guard let track = trackForPlaylistAction(sender) else { return }
-        showAddToPlaylistMenu(for: track, from: sender)
-    }
-
     @objc private func favoritesChanged(_ notification: Notification) {
         configureSidebar()
         rebuildPlayerBar()
-        if playlistSelectionPopover?.isShown == true {
-            return
-        }
         if currentPage == .nowPlaying {
             show(page: .nowPlaying)
         } else if currentPage == .playlists {
@@ -471,92 +509,6 @@ final class MusicLibraryView: NSView {
         presentCreatePlaylist(trackIDToAdd: sender.representedObject as? String)
     }
 
-    @objc private func playlistSelectionCheckboxPressed(_ sender: NSButton) {
-        guard let trackID = playlistSelectionTrackID,
-              let playlistID = sender.identifier?.rawValue else { return }
-        libraryStore.setTrack(trackID, inPlaylist: playlistID, included: sender.state == .on)
-        sender.contentTintColor = sender.state == .on ? favoriteActiveTint : Palette.secondaryText
-        rebuildPlayerBar()
-        if currentPage == .playlists || currentPage == .nowPlaying {
-            show(page: currentPage)
-        }
-    }
-
-    @objc private func createPlaylistFromSelectionPressed(_ sender: NSButton) {
-        let trackID = playlistSelectionTrackID
-        playlistSelectionPopover?.close()
-        playlistSelectionPopover = nil
-        presentCreatePlaylist(trackIDToAdd: trackID)
-    }
-
-    private func trackForPlaylistAction(_ sender: NSButton) -> MusicTrack? {
-        if let trackID = sender.identifier?.rawValue,
-           let track = libraryStore.tracks.first(where: { $0.id == trackID }) {
-            return track
-        }
-        return audioPlayer.currentTrack
-    }
-
-    private func showAddToPlaylistMenu(for track: MusicTrack, from sender: NSButton) {
-        playlistSelectionTrackID = track.id
-        playlistSelectionPopover?.close()
-
-        let playlists = displayPlaylists
-        let rowHeight: CGFloat = 28
-        let height = min(CGFloat(playlists.count) * rowHeight + 78, 360)
-        let content = RoundedView(fillColor: Palette.panel, cornerRadius: 12)
-        content.frame = NSRect(x: 0, y: 0, width: 260, height: height)
-        content.layer?.borderWidth = 1
-        content.layer?.borderColor = Palette.outline.withAlphaComponent(0.18).cgColor
-
-        let stack = NSStackView()
-        stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.spacing = 7
-        stack.edgeInsets = NSEdgeInsets(top: 14, left: 14, bottom: 14, right: 14)
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        content.addSubview(stack)
-
-        let titleLabel = label(t("playlists.addTo"), size: 12, weight: .semibold, color: Palette.text)
-        stack.addArrangedSubview(titleLabel)
-
-        for playlist in playlists {
-            let checkbox = PointingButton(checkboxWithTitle: playlist.title, target: self, action: #selector(playlistSelectionCheckboxPressed(_:)))
-            checkbox.identifier = NSUserInterfaceItemIdentifier(playlist.id)
-            checkbox.state = libraryStore.playlist(playlist.id, contains: track.id) ? .on : .off
-            checkbox.font = .systemFont(ofSize: 12, weight: .medium)
-            checkbox.contentTintColor = checkbox.state == .on ? favoriteActiveTint : Palette.secondaryText
-            checkbox.toolTip = playlist.title
-            checkbox.lineBreakMode = .byTruncatingTail
-            checkbox.translatesAutoresizingMaskIntoConstraints = false
-            stack.addArrangedSubview(checkbox)
-            NSLayoutConstraint.activate([
-                checkbox.widthAnchor.constraint(equalToConstant: 228),
-                checkbox.heightAnchor.constraint(equalToConstant: 24)
-            ])
-        }
-
-        let createButton = ActionButton(title: t("playlists.newAndAdd"), symbol: "plus", selected: false, target: self, action: #selector(createPlaylistFromSelectionPressed(_:)), minWidth: 220)
-        stack.addArrangedSubview(createButton)
-
-        NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: content.leadingAnchor),
-            stack.trailingAnchor.constraint(equalTo: content.trailingAnchor),
-            stack.topAnchor.constraint(equalTo: content.topAnchor),
-            stack.bottomAnchor.constraint(lessThanOrEqualTo: content.bottomAnchor)
-        ])
-
-        let controller = NSViewController()
-        controller.view = content
-        let popover = NSPopover()
-        popover.behavior = .transient
-        popover.animates = true
-        popover.contentSize = content.frame.size
-        popover.contentViewController = controller
-        playlistSelectionPopover = popover
-        popover.show(relativeTo: sender.bounds, of: sender, preferredEdge: .maxY)
-    }
-
     private func presentCreatePlaylist(trackIDToAdd: String?) {
         let alert = NSAlert()
         alert.messageText = t("playlists.create.title")
@@ -586,10 +538,9 @@ final class MusicLibraryView: NSView {
     }
 
     private func makeTopBar() -> NSView {
-        let bar = NSVisualEffectView()
-        bar.material = .headerView
-        bar.blendingMode = .withinWindow
-        bar.state = .active
+        let bar = NSView()
+        bar.wantsLayer = true
+        bar.layer?.backgroundColor = Palette.background.cgColor
 
         let search = StyledSearchField(placeholder: t("search.placeholder"), text: searchQuery) { [weak self] query in
             self?.searchQueryChanged(query)
@@ -599,9 +550,9 @@ final class MusicLibraryView: NSView {
         actions.orientation = .horizontal
         actions.spacing = 8
         actions.translatesAutoresizingMaskIntoConstraints = false
-        actions.addArrangedSubview(SymbolButton(symbol: "hifispeaker.2", pointSize: 17, toolTip: t("topbar.device")))
-        actions.addArrangedSubview(SymbolButton(symbol: "airplayaudio", pointSize: 17, toolTip: t("topbar.cast")))
-        actions.addArrangedSubview(SymbolButton(symbol: "ellipsis", pointSize: 17, toolTip: t("topbar.more")))
+        actions.addArrangedSubview(SymbolButton(symbol: "hifispeaker.2", pointSize: 17, tint: Palette.secondaryText, toolTip: String(format: t("topbar.device.current"), audioPlayer.outputDeviceName), target: self, action: #selector(outputDevicePressed(_:))))
+        actions.addArrangedSubview(SymbolButton(symbol: "airplayaudio", pointSize: 17, tint: audioPlayer.isAirPlayEnabled ? Palette.primary : Palette.secondaryText, toolTip: audioPlayer.isAirPlayEnabled ? t("topbar.cast.on") : t("topbar.cast"), target: self, action: #selector(airPlayPressed(_:))))
+        actions.addArrangedSubview(SymbolButton(symbol: "ellipsis", pointSize: 17, toolTip: t("topbar.more"), target: self, action: #selector(morePressed(_:))))
 
         [search, actions].forEach { bar.addSubview($0) }
         NSLayoutConstraint.activate([
@@ -807,7 +758,7 @@ final class MusicLibraryView: NSView {
             trailing: track.fileExtension,
             titleWeight: .medium,
             color: Palette.text,
-            accessory: playlistActionButton(for: track, pointSize: 14)
+            accessory: nil
         )
         return DoubleClickTrackRow(content: row, track: track, queue: queue, target: self, action: #selector(trackDoubleClicked(_:)))
     }
@@ -861,20 +812,6 @@ final class MusicLibraryView: NSView {
         }
         NSLayoutConstraint.activate(constraints)
         return row
-    }
-
-    private func playlistActionButton(for track: MusicTrack, pointSize: CGFloat = 16) -> NSButton {
-        let isFavorite = libraryStore.isFavorite(track.id)
-        let button = SymbolButton(
-            symbol: isFavorite ? "heart.fill" : "heart",
-            pointSize: pointSize,
-            tint: isFavorite ? favoriteActiveTint : Palette.secondaryText,
-            toolTip: t("playlists.addTo"),
-            target: self,
-            action: #selector(toggleFavoritePressed(_:))
-        )
-        button.identifier = NSUserInterfaceItemIdentifier(track.id)
-        return button
     }
 
     private func collectionCard(symbol: String, title: String, subtitle: String, tag: Int, action: Selector) -> NSView {
@@ -1015,11 +952,24 @@ final class MusicLibraryView: NSView {
     }
 
     private func makeSettingsContent() -> NSView {
+        let container = NSView()
+        container.translatesAutoresizingMaskIntoConstraints = false
+
         let stack = pageStack()
         stack.spacing = 22
         stack.edgeInsets = NSEdgeInsets(top: 24, left: 32, bottom: 32, right: 32)
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        container.addSubview(stack)
+
         stack.addArrangedSubview(settingsAppearancePanel())
-        return stack
+
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+            stack.trailingAnchor.constraint(lessThanOrEqualTo: container.trailingAnchor),
+            stack.topAnchor.constraint(equalTo: container.topAnchor),
+            stack.bottomAnchor.constraint(lessThanOrEqualTo: container.bottomAnchor)
+        ])
+        return container
     }
 
     private func settingsAppearancePanel() -> NSView {
@@ -1233,6 +1183,8 @@ final class MusicLibraryView: NSView {
         let currentTrack = audioPlayer.currentTrack
         let hasTrack = currentTrack != nil
         let hasError = audioPlayer.errorMessage != nil
+        renderedPlayerTrackID = currentTrack?.id
+        renderedPlayerErrorMessage = audioPlayer.errorMessage
 
         let nowPlaying = PointingButton()
         nowPlaying.title = ""
@@ -1296,13 +1248,14 @@ final class MusicLibraryView: NSView {
         buttons.orientation = .horizontal
         buttons.alignment = .centerY
         buttons.spacing = 16
-        if let currentTrack {
-            buttons.addArrangedSubview(playlistActionButton(for: currentTrack, pointSize: 16))
-        } else {
-            buttons.addArrangedSubview(DisabledSymbolButton(symbol: "heart"))
-        }
         buttons.addArrangedSubview(hasTrack ? SymbolButton(symbol: "backward.fill", pointSize: 17, tint: Palette.text, toolTip: t("player.previous"), target: self, action: #selector(previousPressed(_:))) : DisabledSymbolButton(symbol: "backward.fill", tint: Palette.text))
-        buttons.addArrangedSubview(hasTrack ? SymbolButton(symbol: audioPlayer.isPlaying ? "pause.fill" : "play.fill", pointSize: 18, tint: .white, filled: true, toolTip: audioPlayer.isPlaying ? t("player.pause") : t("player.play"), target: self, action: #selector(playPausePressed(_:))) : DisabledSymbolButton(symbol: "play.fill", tint: Palette.text, filled: true))
+        if hasTrack {
+            let button = SymbolButton(symbol: audioPlayer.isPlaying ? "pause.fill" : "play.fill", pointSize: 18, tint: .white, filled: true, toolTip: audioPlayer.isPlaying ? t("player.pause") : t("player.play"), target: self, action: #selector(playPausePressed(_:)))
+            playPauseButton = button
+            buttons.addArrangedSubview(button)
+        } else {
+            buttons.addArrangedSubview(DisabledSymbolButton(symbol: "play.fill", tint: Palette.text, filled: true))
+        }
         buttons.addArrangedSubview(hasTrack ? SymbolButton(symbol: "forward.fill", pointSize: 17, tint: Palette.text, toolTip: t("player.next"), target: self, action: #selector(nextPressed(_:))) : DisabledSymbolButton(symbol: "forward.fill", tint: Palette.text))
 
         let playbackModes = NSStackView()
@@ -1323,8 +1276,7 @@ final class MusicLibraryView: NSView {
         extras.translatesAutoresizingMaskIntoConstraints = false
         extras.addArrangedSubview(hasTrack ? SymbolButton(symbol: volumeSymbol(), pointSize: 16, tint: Palette.secondaryText, toolTip: audioPlayer.volume <= 0.01 ? t("player.unmute") : t("player.mute"), target: self, action: #selector(volumePressed(_:))) : DisabledSymbolButton(symbol: "speaker.wave.2"))
         extras.addArrangedSubview(playerVolumeControl(enabled: hasTrack))
-        extras.addArrangedSubview(hasTrack ? SymbolButton(symbol: "list.bullet", pointSize: 16, tint: Palette.secondaryText, toolTip: t("player.queue.title"), target: self, action: #selector(queuePressed(_:))) : DisabledSymbolButton(symbol: "list.bullet"))
-        extras.addArrangedSubview(DisabledSymbolButton(symbol: "hifispeaker.2"))
+        extras.addArrangedSubview(SymbolButton(symbol: "text.bubble", pointSize: 16, tint: Palette.secondaryText, toolTip: t("player.floatingLyrics"), target: self, action: #selector(floatingLyricsPressed(_:))))
 
         [nowPlaying, controls, extras].forEach { bar.addSubview($0) }
         NSLayoutConstraint.activate([
@@ -1346,7 +1298,7 @@ final class MusicLibraryView: NSView {
             controls.widthAnchor.constraint(equalToConstant: 382),
             extras.trailingAnchor.constraint(equalTo: bar.trailingAnchor, constant: -28),
             extras.centerYAnchor.constraint(equalTo: bar.centerYAnchor),
-            extras.widthAnchor.constraint(greaterThanOrEqualToConstant: 220)
+            extras.widthAnchor.constraint(greaterThanOrEqualToConstant: 126)
         ])
         return bar
     }
@@ -1394,7 +1346,7 @@ final class MusicLibraryView: NSView {
               let document = lyricsStore.lyrics(for: track) else {
             return "empty:\(audioPlayer.currentTrack?.id ?? "none")"
         }
-        return "\(track.id):\(document.sourcePath):\(String(format: "%.1f", lyricsTimeOffset))"
+        return "\(track.id):\(document.sourcePath):\(String(format: "%.1f", document.timingOffset)):\(String(format: "%.1f", lyricsTimeOffset))"
     }
 
     private var isProgressInteractionRecent: Bool {
@@ -1469,23 +1421,7 @@ final class MusicLibraryView: NSView {
         subtitleLabel.maximumNumberOfLines = 2
         subtitleLabel.lineBreakMode = .byWordWrapping
 
-        let favoriteButton: NSView
-        if let track = currentTrack {
-            let isFavorite = libraryStore.isFavorite(track.id)
-            favoriteButton = SymbolButton(
-                symbol: isFavorite ? "heart.fill" : "heart",
-                pointSize: 18,
-                tint: isFavorite ? favoriteActiveTint : Palette.secondaryText,
-                toolTip: t("playlists.addTo"),
-                target: self,
-                action: #selector(toggleFavoritePressed(_:))
-            )
-        } else {
-            favoriteButton = DisabledSymbolButton(symbol: "heart", pointSize: 18)
-        }
-        favoriteButton.translatesAutoresizingMaskIntoConstraints = false
-
-        [cover, titleLabel, subtitleLabel, favoriteButton].forEach { card.addSubview($0) }
+        [cover, titleLabel, subtitleLabel].forEach { card.addSubview($0) }
         NSLayoutConstraint.activate([
             card.widthAnchor.constraint(equalToConstant: 192),
             card.heightAnchor.constraint(equalToConstant: 260),
@@ -1502,16 +1438,14 @@ final class MusicLibraryView: NSView {
             titleLabel.topAnchor.constraint(equalTo: cover.bottomAnchor, constant: 12),
             subtitleLabel.leadingAnchor.constraint(equalTo: titleLabel.leadingAnchor),
             subtitleLabel.trailingAnchor.constraint(equalTo: titleLabel.trailingAnchor),
-            subtitleLabel.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 4),
-            favoriteButton.centerXAnchor.constraint(equalTo: card.centerXAnchor),
-            favoriteButton.topAnchor.constraint(equalTo: subtitleLabel.bottomAnchor, constant: 8)
+            subtitleLabel.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 4)
         ])
         return card
     }
 
     private func lyricsPageContent() -> NSView {
         activeLyricsLineView = nil
-        activeLyricsText = ""
+        activeLyricsLine = nil
         lyricLineViews.removeAll()
         renderedLyricsActiveIndex = nil
         lyricsScrollView = nil
@@ -1549,7 +1483,7 @@ final class MusicLibraryView: NSView {
         scroll.hasVerticalScroller = false
         scroll.hasHorizontalScroller = false
         scroll.autohidesScrollers = true
-        scroll.verticalScrollElasticity = .allowed
+        scroll.verticalScrollElasticity = .none
         scroll.horizontalScrollElasticity = .none
         scroll.borderType = .noBorder
         scroll.translatesAutoresizingMaskIntoConstraints = false
@@ -1558,8 +1492,8 @@ final class MusicLibraryView: NSView {
         let lyricsStack = NSStackView()
         lyricsStack.orientation = .vertical
         lyricsStack.alignment = .centerX
-        lyricsStack.spacing = 16
-        lyricsStack.edgeInsets = NSEdgeInsets(top: 126, left: 0, bottom: 150, right: 0)
+        lyricsStack.spacing = 10
+        lyricsStack.edgeInsets = NSEdgeInsets(top: 190, left: 0, bottom: 200, right: 0)
         lyricsStack.translatesAutoresizingMaskIntoConstraints = false
 
         let activeIndex = document.activeLineIndex(at: currentLyricsTime())
@@ -1568,12 +1502,12 @@ final class MusicLibraryView: NSView {
             let active = index == activeIndex
             let distance = activeIndex.map { abs(index - $0) } ?? 3
             let nextTime = document.lines.indices.contains(index + 1) ? document.lines[index + 1].time : audioPlayer.duration
-            let reveal = active ? lyricRevealProgress(text: line.text, start: line.time, end: normalizedLyricsEndTime(start: line.time, candidateEnd: nextTime, text: line.text)) : 0
+            let reveal = active ? lyricRevealProgress(for: line, end: normalizedLyricsEndTime(start: line.time, candidateEnd: nextTime, text: line.text)) : 0
             let lineView = KaraokeLyricLineView(text: line.text, active: active, distanceFromActive: distance, revealProgress: reveal)
             lineView.widthAnchor.constraint(lessThanOrEqualToConstant: 680).isActive = true
             if active {
                 activeLyricsLineView = lineView
-                activeLyricsText = line.text
+                activeLyricsLine = line
                 activeLyricsStartTime = line.time
                 activeLyricsEndTime = normalizedLyricsEndTime(start: line.time, candidateEnd: nextTime, text: line.text)
             }
@@ -1626,9 +1560,13 @@ final class MusicLibraryView: NSView {
         let activeIndex = document.activeLineIndex(at: currentLyricsTime())
         if activeIndex != renderedLyricsActiveIndex {
             renderedLyricsActiveIndex = activeIndex
-            for (index, lineView) in lyricLineViews.enumerated() {
-                let distance = activeIndex.map { abs(index - $0) } ?? 3
-                lineView.update(active: index == activeIndex, distanceFromActive: distance)
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0
+                context.allowsImplicitAnimation = false
+                for (index, lineView) in lyricLineViews.enumerated() {
+                    let distance = activeIndex.map { abs(index - $0) } ?? 3
+                    lineView.update(active: index == activeIndex, distanceFromActive: distance)
+                }
             }
             configureActiveLyricsLine(document: document, activeIndex: activeIndex)
             if let activeIndex {
@@ -1637,36 +1575,35 @@ final class MusicLibraryView: NSView {
         }
 
         guard let activeLyricsLineView else { return }
-        activeLyricsLineView.updateRevealProgress(lyricRevealProgress(text: activeLyricsText, start: activeLyricsStartTime, end: activeLyricsEndTime))
+        if let activeLyricsLine {
+            activeLyricsLineView.updateRevealProgress(lyricRevealProgress(for: activeLyricsLine, end: activeLyricsEndTime))
+        }
+        if !NSApp.isActive, let activeIndex {
+            scrollLyricsToActiveLine(index: activeIndex, animated: false)
+        }
     }
 
     private func configureActiveLyricsLine(document: LyricsDocument, activeIndex: Int?) {
         guard let activeIndex, document.lines.indices.contains(activeIndex), lyricLineViews.indices.contains(activeIndex) else {
             activeLyricsLineView = nil
-            activeLyricsText = ""
+            activeLyricsLine = nil
             return
         }
         let line = document.lines[activeIndex]
         let nextTime = document.lines.indices.contains(activeIndex + 1) ? document.lines[activeIndex + 1].time : audioPlayer.duration
         activeLyricsLineView = lyricLineViews[activeIndex]
-        activeLyricsText = line.text
+        activeLyricsLine = line
         activeLyricsStartTime = line.time
         activeLyricsEndTime = normalizedLyricsEndTime(start: line.time, candidateEnd: nextTime, text: line.text)
-        activeLyricsLineView?.updateRevealProgress(lyricRevealProgress(text: activeLyricsText, start: activeLyricsStartTime, end: activeLyricsEndTime))
+        activeLyricsLineView?.updateRevealProgress(lyricRevealProgress(for: line, end: activeLyricsEndTime))
     }
 
-    private func lyricRevealProgress(text: String, start: TimeInterval, end: TimeInterval) -> CGFloat {
-        guard !text.isEmpty else { return 0 }
-        let duration = max(0.4, end - start)
-        return CGFloat(max(0, min(1, (currentLyricsTime() - start) / duration)))
+    private func lyricRevealProgress(for line: LyricsLine, end: TimeInterval) -> CGFloat {
+        LyricsTiming.revealProgress(for: line, at: currentLyricsTime(), end: end)
     }
 
     private func normalizedLyricsEndTime(start: TimeInterval, candidateEnd: TimeInterval, text: String) -> TimeInterval {
-        let fallbackDuration = max(2.2, min(7.0, Double(max(text.count, 1)) * 0.22))
-        guard candidateEnd.isFinite, candidateEnd > start + 0.25 else {
-            return start + fallbackDuration
-        }
-        return max(start + 0.4, min(candidateEnd, start + max(fallbackDuration, 10.0)))
+        LyricsTiming.normalizedEndTime(start: start, candidateEnd: candidateEnd, text: text)
     }
 
     private func scrollLyricsToActiveLine(index: Int, animated: Bool) {
@@ -1677,18 +1614,22 @@ final class MusicLibraryView: NSView {
         scroll.layoutSubtreeIfNeeded()
         let activeView = lyricLineViews[index]
         let activeRect = activeView.convert(activeView.bounds, to: documentView)
-        guard index == 0 || activeRect.midY > 1 else { return }
 
         let maxY = max(0, documentView.bounds.height - scroll.contentView.bounds.height)
         let currentY = scroll.contentView.bounds.origin.y
-        let targetY = min(maxY, max(0, activeRect.midY - scroll.contentView.bounds.height * 0.44))
-        guard abs(currentY - targetY) > 1 else { return }
+        let targetY = min(maxY, max(0, activeRect.midY - scroll.contentView.bounds.height * 0.5))
+        guard abs(currentY - targetY) > 0.5 else { return }
 
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = animated ? 0.32 : 0
-            context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-            scroll.contentView.animator().setBoundsOrigin(NSPoint(x: 0, y: targetY))
-        } completionHandler: {
+        if animated, NSApp.isActive {
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0.24
+                context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                scroll.contentView.animator().setBoundsOrigin(NSPoint(x: 0, y: targetY))
+            } completionHandler: {
+                scroll.reflectScrolledClipView(scroll.contentView)
+            }
+        } else {
+            scroll.contentView.setBoundsOrigin(NSPoint(x: 0, y: targetY))
             scroll.reflectScrolledClipView(scroll.contentView)
         }
     }
@@ -1750,10 +1691,15 @@ final class MusicLibraryView: NSView {
         row.spacing = 8
         row.translatesAutoresizingMaskIntoConstraints = false
 
-        row.addArrangedSubview(playerTimeLabel(timeString(audioPlayer.currentTime), alignment: .right, enabled: enabled))
+        let currentTimeLabel = playerTimeLabel(timeString(audioPlayer.currentTime), alignment: .right, enabled: enabled)
+        row.addArrangedSubview(currentTimeLabel)
         let slider = PlayerSlider(value: enabled ? audioPlayer.progress : 0, toolTip: t("player.progress"), target: enabled ? self : nil, action: enabled ? #selector(progressChanged(_:)) : nil)
         row.addArrangedSubview(slider)
-        row.addArrangedSubview(playerTimeLabel(timeString(audioPlayer.duration), alignment: .left, enabled: enabled))
+        let durationLabel = playerTimeLabel(timeString(audioPlayer.duration), alignment: .left, enabled: enabled)
+        row.addArrangedSubview(durationLabel)
+        playerCurrentTimeLabel = currentTimeLabel
+        playerDurationLabel = durationLabel
+        playerProgressSlider = slider
 
         NSLayoutConstraint.activate([
             row.widthAnchor.constraint(equalToConstant: 382),
@@ -1830,18 +1776,34 @@ final class MusicLibraryView: NSView {
         progressTimer?.invalidate()
         guard audioPlayer.isPlaying else {
             progressTimer = nil
+            updatePlayerProgressDisplay()
             return
         }
-        progressTimer = Timer.scheduledTimer(withTimeInterval: 0.06, repeats: true) { [weak self] _ in
+        progressTimer = Timer.scheduledTimer(withTimeInterval: 0.12, repeats: true) { [weak self] _ in
             guard let self else { return }
-            let now = ProcessInfo.processInfo.systemUptime
-            if now - self.lastPlayerBarRenderTime >= 0.25, !self.isProgressInteractionRecent {
-                self.rebuildPlayerBar()
-                self.lastPlayerBarRenderTime = now
+            if !self.isProgressInteractionRecent {
+                self.updatePlayerProgressDisplay()
             }
             self.updateActiveLyricsHighlight()
             self.refreshLyricsPage()
         }
+        if let progressTimer {
+            RunLoop.main.add(progressTimer, forMode: .common)
+        }
+    }
+
+    private func updatePlayerProgressDisplay() {
+        playerCurrentTimeLabel?.stringValue = timeString(audioPlayer.currentTime)
+        playerDurationLabel?.stringValue = timeString(audioPlayer.duration)
+        playerProgressSlider?.value = audioPlayer.progress
+    }
+
+    private func updatePlayPauseButton() {
+        guard audioPlayer.currentTrack != nil else { return }
+        playPauseButton?.updateSymbol(
+            audioPlayer.isPlaying ? "pause.fill" : "play.fill",
+            toolTip: audioPlayer.isPlaying ? t("player.pause") : t("player.play")
+        )
     }
 
     private func navButton(_ symbol: String, _ title: String, page: Page) -> SidebarNavButton {
