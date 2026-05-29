@@ -1,0 +1,187 @@
+import Cocoa
+
+class RoundedView: NSView {
+    var fillColor: NSColor {
+        didSet { layer?.backgroundColor = fillColor.cgColor }
+    }
+
+    var cornerRadius: CGFloat {
+        didSet { layer?.cornerRadius = cornerRadius }
+    }
+
+    init(fillColor: NSColor, cornerRadius: CGFloat = 8) {
+        self.fillColor = fillColor
+        self.cornerRadius = cornerRadius
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer?.backgroundColor = fillColor.cgColor
+        layer?.cornerRadius = cornerRadius
+        layer?.masksToBounds = false
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+}
+
+final class GradientCoverView: NSView {
+    private let colors: [NSColor]
+
+    init(colors: [NSColor]) {
+        self.colors = colors
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer?.cornerRadius = 14
+        layer?.masksToBounds = true
+        shadow = NSShadow()
+        shadow?.shadowColor = NSColor.black.withAlphaComponent(0.12)
+        shadow?.shadowBlurRadius = 18
+        shadow?.shadowOffset = NSSize(width: 0, height: -6)
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        let gradient = NSGradient(colors: colors) ?? NSGradient(colors: [Palette.primaryContainer, Palette.primary])!
+        gradient.draw(in: bounds, angle: 135)
+
+        NSColor.white.withAlphaComponent(0.18).setFill()
+        NSBezierPath(ovalIn: bounds.insetBy(dx: bounds.width * 0.18, dy: bounds.height * 0.18)).fill()
+
+        NSColor.black.withAlphaComponent(0.08).setFill()
+        let lower = NSRect(x: bounds.width * 0.18, y: bounds.height * -0.18, width: bounds.width * 0.92, height: bounds.height * 0.72)
+        NSBezierPath(ovalIn: lower).fill()
+    }
+}
+
+class PointingButton: NSButton {
+    override func resetCursorRects() {
+        super.resetCursorRects()
+        addCursorRect(bounds, cursor: .pointingHand)
+    }
+}
+
+final class NonInteractiveStackView: NSStackView {
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        nil
+    }
+}
+
+final class ActionButton: PointingButton {
+    init(title: String, symbol: String, selected: Bool, target: AnyObject?, action: Selector?) {
+        super.init(frame: .zero)
+        self.title = title
+        self.target = target
+        self.action = action
+        image = NSImage(systemSymbolName: symbol, accessibilityDescription: title)
+        imagePosition = .imageLeading
+        isBordered = false
+        bezelStyle = .regularSquare
+        font = .systemFont(ofSize: 12, weight: .semibold)
+        contentTintColor = selected ? .white : Palette.text
+        wantsLayer = true
+        layer?.cornerRadius = 17
+        layer?.backgroundColor = (selected ? Palette.primary : Palette.surface.withAlphaComponent(0.82)).cgColor
+        layer?.borderWidth = selected ? 0 : 1
+        layer?.borderColor = Palette.outline.withAlphaComponent(0.35).cgColor
+        setButtonType(.momentaryPushIn)
+        translatesAutoresizingMaskIntoConstraints = false
+        heightAnchor.constraint(equalToConstant: 34).isActive = true
+        widthAnchor.constraint(greaterThanOrEqualToConstant: selected ? 132 : 118).isActive = true
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+}
+
+final class SymbolButton: PointingButton {
+    init(symbol: String, pointSize: CGFloat = 18, tint: NSColor = Palette.secondaryText, filled: Bool = false) {
+        super.init(frame: .zero)
+        image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+        imagePosition = .imageOnly
+        isBordered = false
+        contentTintColor = tint
+        wantsLayer = true
+        layer?.cornerRadius = filled ? 22 : 10
+        layer?.backgroundColor = filled ? Palette.primary.cgColor : NSColor.clear.cgColor
+        translatesAutoresizingMaskIntoConstraints = false
+        widthAnchor.constraint(equalToConstant: filled ? 44 : 36).isActive = true
+        heightAnchor.constraint(equalToConstant: filled ? 44 : 36).isActive = true
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+}
+
+final class SidebarNavButton: PointingButton {
+    private let iconView = NSImageView()
+    private let titleField = NSTextField(labelWithString: "")
+    private let symbol: String
+    private let displayTitle: String
+
+    var isSelectedPage = false {
+        didSet { applySelection() }
+    }
+
+    init(symbol: String, title: String, tag: Int, target: AnyObject?, action: Selector?) {
+        self.symbol = symbol
+        self.displayTitle = title
+        super.init(frame: .zero)
+        self.title = ""
+        self.tag = tag
+        self.target = target
+        self.action = action
+
+        isBordered = false
+        bezelStyle = .regularSquare
+        imagePosition = .noImage
+        wantsLayer = true
+        layer?.cornerRadius = 9
+        translatesAutoresizingMaskIntoConstraints = false
+
+        iconView.image = NSImage(systemSymbolName: symbol, accessibilityDescription: displayTitle)
+        iconView.translatesAutoresizingMaskIntoConstraints = false
+        titleField.stringValue = displayTitle
+        titleField.font = .systemFont(ofSize: 12, weight: .semibold)
+        titleField.translatesAutoresizingMaskIntoConstraints = false
+
+        let stack = NonInteractiveStackView()
+        stack.orientation = .horizontal
+        stack.alignment = .centerY
+        stack.spacing = 10
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        stack.addArrangedSubview(iconView)
+        stack.addArrangedSubview(titleField)
+        addSubview(stack)
+
+        NSLayoutConstraint.activate([
+            widthAnchor.constraint(equalToConstant: 178),
+            heightAnchor.constraint(equalToConstant: 38),
+            iconView.widthAnchor.constraint(equalToConstant: 18),
+            iconView.heightAnchor.constraint(equalToConstant: 18),
+            stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
+            stack.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -14),
+            stack.centerYAnchor.constraint(equalTo: centerYAnchor)
+        ])
+
+        applySelection()
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    private func applySelection() {
+        let color = isSelectedPage ? Palette.primary : Palette.secondaryText
+        layer?.backgroundColor = isSelectedPage ? Palette.primaryContainer.withAlphaComponent(0.18).cgColor : NSColor.clear.cgColor
+        iconView.contentTintColor = color
+        titleField.textColor = color
+        iconView.image = NSImage(systemSymbolName: symbol, accessibilityDescription: displayTitle)
+        titleField.stringValue = displayTitle
+    }
+}
