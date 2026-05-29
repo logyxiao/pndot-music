@@ -74,6 +74,7 @@ final class ActionButton: PointingButton {
     init(title: String, symbol: String, selected: Bool, target: AnyObject?, action: Selector?, minWidth: CGFloat? = nil) {
         super.init(frame: .zero)
         self.title = ""
+        self.toolTip = title
         self.target = target
         self.action = action
         imagePosition = .noImage
@@ -126,11 +127,15 @@ final class ActionButton: PointingButton {
 }
 
 final class SymbolButton: PointingButton {
-    init(symbol: String, pointSize: CGFloat = 18, tint: NSColor = Palette.secondaryText, filled: Bool = false) {
+    init(symbol: String, pointSize: CGFloat = 18, tint: NSColor = Palette.secondaryText, filled: Bool = false, toolTip: String? = nil, target: AnyObject? = nil, action: Selector? = nil) {
         super.init(frame: .zero)
+        title = ""
+        self.toolTip = toolTip
         image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
         imagePosition = .imageOnly
         isBordered = false
+        self.target = target
+        self.action = action
         contentTintColor = tint
         wantsLayer = true
         layer?.cornerRadius = filled ? 22 : 10
@@ -146,7 +151,7 @@ final class SymbolButton: PointingButton {
 }
 
 final class DisabledSymbolButton: NSButton {
-    init(symbol: String, tint: NSColor = Palette.secondaryText, filled: Bool = false) {
+    init(symbol: String, pointSize: CGFloat = 18, tint: NSColor = Palette.secondaryText, filled: Bool = false) {
         super.init(frame: .zero)
         title = ""
         image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
@@ -182,6 +187,7 @@ final class SidebarNavButton: PointingButton {
         self.displayTitle = title
         super.init(frame: .zero)
         self.title = ""
+        self.toolTip = displayTitle
         self.tag = tag
         self.target = target
         self.action = action
@@ -194,6 +200,7 @@ final class SidebarNavButton: PointingButton {
         translatesAutoresizingMaskIntoConstraints = false
 
         iconView.image = NSImage(systemSymbolName: symbol, accessibilityDescription: displayTitle)
+        iconView.imageScaling = .scaleProportionallyDown
         iconView.translatesAutoresizingMaskIntoConstraints = false
         titleField.stringValue = displayTitle
         titleField.font = .systemFont(ofSize: 12, weight: .semibold)
@@ -202,7 +209,7 @@ final class SidebarNavButton: PointingButton {
         let stack = NonInteractiveStackView()
         stack.orientation = .horizontal
         stack.alignment = .centerY
-        stack.spacing = 10
+        stack.spacing = 9
         stack.translatesAutoresizingMaskIntoConstraints = false
         stack.addArrangedSubview(iconView)
         stack.addArrangedSubview(titleField)
@@ -210,9 +217,9 @@ final class SidebarNavButton: PointingButton {
 
         NSLayoutConstraint.activate([
             widthAnchor.constraint(equalToConstant: 178),
-            heightAnchor.constraint(equalToConstant: 38),
-            iconView.widthAnchor.constraint(equalToConstant: 18),
-            iconView.heightAnchor.constraint(equalToConstant: 18),
+            heightAnchor.constraint(equalToConstant: 34),
+            iconView.widthAnchor.constraint(equalToConstant: 14),
+            iconView.heightAnchor.constraint(equalToConstant: 14),
             stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
             stack.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -14),
             stack.centerYAnchor.constraint(equalTo: centerYAnchor)
@@ -232,5 +239,75 @@ final class SidebarNavButton: PointingButton {
         titleField.textColor = color
         iconView.image = NSImage(systemSymbolName: symbol, accessibilityDescription: displayTitle)
         titleField.stringValue = displayTitle
+    }
+}
+
+final class SidebarTreeButton: PointingButton {
+    private let iconView = NSImageView()
+    private let titleField = NSTextField(labelWithString: "")
+    private let symbol: String
+    private let displayTitle: String
+    private let isSelectedItem: Bool
+
+    init(symbol: String, title: String, tag: Int, selected: Bool = false, target: AnyObject?, action: Selector?) {
+        self.symbol = symbol
+        self.displayTitle = title
+        self.isSelectedItem = selected
+        super.init(frame: .zero)
+        self.title = ""
+        self.toolTip = displayTitle
+        self.tag = tag
+        self.target = target
+        self.action = action
+
+        isBordered = false
+        bezelStyle = .regularSquare
+        imagePosition = .noImage
+        wantsLayer = true
+        layer?.cornerRadius = 7
+        translatesAutoresizingMaskIntoConstraints = false
+
+        iconView.image = NSImage(systemSymbolName: symbol, accessibilityDescription: title)
+        iconView.imageScaling = .scaleProportionallyDown
+        iconView.translatesAutoresizingMaskIntoConstraints = false
+
+        titleField.stringValue = title
+        titleField.font = .systemFont(ofSize: 11, weight: .medium)
+        titleField.lineBreakMode = .byTruncatingTail
+        titleField.maximumNumberOfLines = 1
+        titleField.translatesAutoresizingMaskIntoConstraints = false
+
+        let stack = NonInteractiveStackView()
+        stack.orientation = .horizontal
+        stack.alignment = .centerY
+        stack.spacing = 7
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        stack.addArrangedSubview(iconView)
+        stack.addArrangedSubview(titleField)
+        addSubview(stack)
+
+        NSLayoutConstraint.activate([
+            widthAnchor.constraint(equalToConstant: 166),
+            heightAnchor.constraint(equalToConstant: 26),
+            iconView.widthAnchor.constraint(equalToConstant: 11),
+            iconView.heightAnchor.constraint(equalToConstant: 11),
+            stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 28),
+            stack.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -10),
+            stack.centerYAnchor.constraint(equalTo: centerYAnchor)
+        ])
+        applySelection()
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    private func applySelection() {
+        let color = isSelectedItem ? Palette.primary : Palette.secondaryText.withAlphaComponent(0.88)
+        layer?.backgroundColor = isSelectedItem ? Palette.primaryContainer.withAlphaComponent(0.15).cgColor : NSColor.clear.cgColor
+        iconView.image = NSImage(systemSymbolName: symbol, accessibilityDescription: displayTitle)
+        iconView.contentTintColor = color
+        titleField.stringValue = displayTitle
+        titleField.textColor = color
     }
 }

@@ -6,9 +6,11 @@ final class StyledSearchField: NSView, NSTextFieldDelegate {
     private let textField = NSTextField()
     private let clearButton = PointingButton()
     private let placeholder: String
+    private let onChange: (String) -> Void
 
-    init(placeholder: String) {
+    init(placeholder: String, text: String = "", onChange: @escaping (String) -> Void = { _ in }) {
         self.placeholder = placeholder
+        self.onChange = onChange
         super.init(frame: .zero)
 
         wantsLayer = true
@@ -31,6 +33,7 @@ final class StyledSearchField: NSView, NSTextFieldDelegate {
         textField.cell?.usesSingleLineMode = true
         textField.cell?.wraps = false
         textField.cell?.isScrollable = true
+        textField.stringValue = text
         textField.translatesAutoresizingMaskIntoConstraints = false
         textField.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         addSubview(textField)
@@ -42,8 +45,9 @@ final class StyledSearchField: NSView, NSTextFieldDelegate {
         clearButton.bezelStyle = .regularSquare
         clearButton.target = self
         clearButton.action = #selector(clearSearch)
+        clearButton.toolTip = L10n.text("search.clear")
         clearButton.translatesAutoresizingMaskIntoConstraints = false
-        clearButton.isHidden = true
+        clearButton.isHidden = text.isEmpty
         addSubview(clearButton)
 
         heightAnchor.constraint(equalToConstant: 32).isActive = true
@@ -91,6 +95,7 @@ final class StyledSearchField: NSView, NSTextFieldDelegate {
 
     func controlTextDidChange(_ obj: Notification) {
         clearButton.isHidden = textField.stringValue.isEmpty
+        onChange(textField.stringValue)
     }
 
     override func viewDidChangeEffectiveAppearance() {
@@ -101,6 +106,7 @@ final class StyledSearchField: NSView, NSTextFieldDelegate {
     @objc private func clearSearch() {
         textField.stringValue = ""
         clearButton.isHidden = true
+        onChange("")
         window?.makeFirstResponder(textField)
     }
 
@@ -201,4 +207,279 @@ final class EmptyStateView: NSView {
 
 final class FlippedDocumentView: NSView {
     override var isFlipped: Bool { true }
+}
+
+final class KaraokeLyricLineView: NSView {
+    let text: String
+    private var isActiveLine: Bool
+    private var distanceFromActive: Int
+    private var revealProgress: CGFloat
+    private var fixedHeightConstraint: NSLayoutConstraint?
+
+    init(text: String, active: Bool, distanceFromActive: Int, revealProgress: CGFloat = 0) {
+        self.text = text
+        self.isActiveLine = active
+        self.distanceFromActive = distanceFromActive
+        self.revealProgress = max(0, min(1, revealProgress))
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer?.backgroundColor = NSColor.clear.cgColor
+        translatesAutoresizingMaskIntoConstraints = false
+        fixedHeightConstraint = heightAnchor.constraint(equalToConstant: active ? 38 : 28)
+        fixedHeightConstraint?.isActive = true
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    func update(active: Bool, distanceFromActive: Int) {
+        guard active != isActiveLine || distanceFromActive != self.distanceFromActive else { return }
+        isActiveLine = active
+        self.distanceFromActive = distanceFromActive
+        fixedHeightConstraint?.constant = active ? 38 : 28
+        needsDisplay = true
+    }
+
+    func updateRevealProgress(_ progress: CGFloat) {
+        let value = max(0, min(1, progress))
+        guard abs(value - revealProgress) > 0.003 else { return }
+        revealProgress = value
+        needsDisplay = true
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+
+        let fontSize: CGFloat = isActiveLine ? 23 : (distanceFromActive == 1 ? 17 : 15)
+        let font = NSFont.systemFont(ofSize: fontSize, weight: isActiveLine ? .semibold : .regular)
+        let baseAlpha: CGFloat
+        if isActiveLine {
+            baseAlpha = Palette.isDark ? 0.5 : 0.42
+        } else {
+            baseAlpha = distanceFromActive == 1 ? 0.72 : 0.46
+        }
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: font,
+            .foregroundColor: Palette.secondaryText.withAlphaComponent(baseAlpha)
+        ]
+        let highlightAttributes: [NSAttributedString.Key: Any] = [
+            .font: font,
+            .foregroundColor: Palette.primary
+        ]
+        let attributed = NSAttributedString(string: text, attributes: attributes)
+        let highlighted = NSAttributedString(string: text, attributes: highlightAttributes)
+        let textSize = attributed.size()
+        let textWidth = min(textSize.width, bounds.width)
+        let origin = NSPoint(
+            x: max(0, bounds.midX - textSize.width / 2),
+            y: max(0, bounds.midY - textSize.height / 2)
+        )
+        attributed.draw(at: origin)
+
+        guard isActiveLine, revealProgress > 0 else { return }
+        NSGraphicsContext.saveGraphicsState()
+        let clipRect = NSRect(
+            x: origin.x,
+            y: 0,
+            width: textWidth * revealProgress,
+            height: bounds.height
+        )
+        NSBezierPath(rect: clipRect).addClip()
+        highlighted.draw(at: origin)
+        NSGraphicsContext.restoreGraphicsState()
+    }
+}
+
+final class DoubleClickTrackRow: NSView {
+    let track: MusicTrack
+    let queue: [MusicTrack]
+    private weak var target: AnyObject?
+    private let action: Selector?
+
+    init(content: NSView, track: MusicTrack, queue: [MusicTrack], target: AnyObject?, action: Selector?) {
+        self.track = track
+        self.queue = queue
+        self.target = target
+        self.action = action
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer?.backgroundColor = NSColor.clear.cgColor
+        translatesAutoresizingMaskIntoConstraints = false
+
+        content.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(content)
+        NSLayoutConstraint.activate([
+            content.leadingAnchor.constraint(equalTo: leadingAnchor),
+            content.trailingAnchor.constraint(equalTo: trailingAnchor),
+            content.topAnchor.constraint(equalTo: topAnchor),
+            content.bottomAnchor.constraint(equalTo: bottomAnchor)
+        ])
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func resetCursorRects() {
+        super.resetCursorRects()
+        addCursorRect(bounds, cursor: .pointingHand)
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        layer?.backgroundColor = Palette.primaryContainer.withAlphaComponent(Palette.isDark ? 0.12 : 0.1).cgColor
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        layer?.backgroundColor = NSColor.clear.cgColor
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach { removeTrackingArea($0) }
+        addTrackingArea(NSTrackingArea(
+            rect: bounds,
+            options: [.mouseEnteredAndExited, .activeInKeyWindow],
+            owner: self,
+            userInfo: nil
+        ))
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        guard event.clickCount >= 2, let action else { return }
+        NSApp.sendAction(action, to: target, from: self)
+    }
+}
+
+final class DoubleClickQueueRow: NSView {
+    let track: MusicTrack
+    private weak var target: AnyObject?
+    private let action: Selector?
+
+    init(content: NSView, track: MusicTrack, target: AnyObject?, action: Selector?) {
+        self.track = track
+        self.target = target
+        self.action = action
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer?.backgroundColor = NSColor.clear.cgColor
+        translatesAutoresizingMaskIntoConstraints = false
+
+        content.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(content)
+        NSLayoutConstraint.activate([
+            content.leadingAnchor.constraint(equalTo: leadingAnchor),
+            content.trailingAnchor.constraint(equalTo: trailingAnchor),
+            content.topAnchor.constraint(equalTo: topAnchor),
+            content.bottomAnchor.constraint(equalTo: bottomAnchor)
+        ])
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func resetCursorRects() {
+        super.resetCursorRects()
+        addCursorRect(bounds, cursor: .pointingHand)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        guard event.clickCount >= 2, let action else { return }
+        NSApp.sendAction(action, to: target, from: self)
+    }
+}
+
+final class PlayerSlider: NSView {
+    private weak var target: AnyObject?
+    private let action: Selector?
+    private let trackHeight: CGFloat
+
+    var value: CGFloat {
+        didSet {
+            value = max(0, min(1, value))
+            needsDisplay = true
+        }
+    }
+
+    init(value: CGFloat, trackHeight: CGFloat = 5, toolTip: String? = nil, target: AnyObject?, action: Selector?) {
+        self.value = max(0, min(1, value))
+        self.trackHeight = trackHeight
+        self.target = target
+        self.action = action
+        super.init(frame: .zero)
+
+        self.toolTip = toolTip
+        wantsLayer = true
+        layer?.backgroundColor = NSColor.clear.cgColor
+        translatesAutoresizingMaskIntoConstraints = false
+        heightAnchor.constraint(equalToConstant: 18).isActive = true
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func layout() {
+        super.layout()
+        needsDisplay = true
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+
+        let thumbSize: CGFloat = 10
+        let trackInset = thumbSize / 2
+        let trackWidth = max(0, bounds.width - trackInset * 2)
+        let centerY = bounds.midY
+        let trackRect = NSRect(
+            x: trackInset,
+            y: centerY - trackHeight / 2,
+            width: trackWidth,
+            height: trackHeight
+        )
+        let fillWidth = trackWidth * max(0, min(1, value))
+        let fillRect = NSRect(
+            x: trackRect.minX,
+            y: trackRect.minY,
+            width: fillWidth,
+            height: trackHeight
+        )
+        let thumbX = trackRect.minX + fillWidth
+        let thumbRect = NSRect(
+            x: thumbX - thumbSize / 2,
+            y: centerY - thumbSize / 2,
+            width: thumbSize,
+            height: thumbSize
+        )
+
+        Palette.secondaryText.withAlphaComponent(Palette.isDark ? 0.24 : 0.18).setFill()
+        NSBezierPath(roundedRect: trackRect, xRadius: trackHeight / 2, yRadius: trackHeight / 2).fill()
+
+        Palette.primary.setFill()
+        NSBezierPath(roundedRect: fillRect, xRadius: trackHeight / 2, yRadius: trackHeight / 2).fill()
+        NSBezierPath(ovalIn: thumbRect).fill()
+    }
+
+    override func resetCursorRects() {
+        super.resetCursorRects()
+        addCursorRect(bounds, cursor: .pointingHand)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        updateValue(with: event)
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        updateValue(with: event)
+    }
+
+    private func updateValue(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        let thumbInset: CGFloat = 5
+        let usableWidth = max(bounds.width - thumbInset * 2, 1)
+        value = max(0, min(1, (point.x - thumbInset) / usableWidth))
+        guard let action else { return }
+        NSApp.sendAction(action, to: target, from: self)
+    }
 }

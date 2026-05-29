@@ -45,12 +45,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.title = "pndot music"
         window.minSize = NSSize(width: 760, height: 520)
         window.contentView = contentView
+        window.initialFirstResponder = contentView
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
         window.isMovableByWindowBackground = true
         window.collectionBehavior = [.fullScreenPrimary]
         positionOnMainScreen(window)
         window.makeKeyAndOrderFront(nil)
+        window.makeFirstResponder(contentView)
         window.orderFrontRegardless()
         NSRunningApplication.current.activate(options: [.activateAllWindows, .activateIgnoringOtherApps])
 
@@ -59,6 +61,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         true
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        AudioPlayerController.shared.persistPlaybackState()
     }
 
     private func positionOnMainScreen(_ window: NSWindow) {

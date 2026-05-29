@@ -16,6 +16,8 @@
 		000000000000000000000027 /* Preferences.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000018 /* Preferences.swift */; };
 		000000000000000000000028 /* UIComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000019 /* UIComponents.swift */; };
 		000000000000000000000029 /* MusicLibraryStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000001A /* MusicLibraryStore.swift */; };
+		00000000000000000000002A /* AudioPlayerController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000001B /* AudioPlayerController.swift */; };
+		00000000000000000000002B /* LyricsStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000001C /* LyricsStore.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -30,6 +32,8 @@
 		000000000000000000000018 /* Preferences.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Preferences.swift; sourceTree = "<group>"; };
 		000000000000000000000019 /* UIComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UIComponents.swift; sourceTree = "<group>"; };
 		00000000000000000000001A /* MusicLibraryStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MusicLibraryStore.swift; sourceTree = "<group>"; };
+		00000000000000000000001B /* AudioPlayerController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioPlayerController.swift; sourceTree = "<group>"; };
+		00000000000000000000001C /* LyricsStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LyricsStore.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -60,6 +64,8 @@
 				000000000000000000000013 /* RoundedView.swift */,
 				000000000000000000000019 /* UIComponents.swift */,
 				00000000000000000000001A /* MusicLibraryStore.swift */,
+				00000000000000000000001B /* AudioPlayerController.swift */,
+				00000000000000000000001C /* LyricsStore.swift */,
 				000000000000000000000018 /* Preferences.swift */,
 				000000000000000000000012 /* Palette.swift */,
 				000000000000000000000015 /* Assets.xcassets */,
@@ -151,6 +157,8 @@
 				000000000000000000000023 /* RoundedView.swift in Sources */,
 				000000000000000000000028 /* UIComponents.swift in Sources */,
 				000000000000000000000029 /* MusicLibraryStore.swift in Sources */,
+				00000000000000000000002A /* AudioPlayerController.swift in Sources */,
+				00000000000000000000002B /* LyricsStore.swift in Sources */,
 				000000000000000000000027 /* Preferences.swift in Sources */,
 				000000000000000000000022 /* Palette.swift in Sources */,
 			);
