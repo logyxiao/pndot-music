@@ -641,9 +641,8 @@ final class MusicLibraryView: NSView {
         list.addSubview(stack)
 
         stack.addArrangedSubview(libraryListHeader())
-        let visibleTracks = Array(tracks.prefix(80))
-        for track in visibleTracks {
-            stack.addArrangedSubview(libraryTrackRow(track, queue: visibleTracks))
+        for track in tracks {
+            stack.addArrangedSubview(libraryTrackRow(track, queue: tracks))
         }
 
         NSLayoutConstraint.activate([
